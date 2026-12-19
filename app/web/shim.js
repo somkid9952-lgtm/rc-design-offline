@@ -23,10 +23,10 @@
   // after the page has started: project buttons go to the program's home page ; texts that name Claude name the program
   window.addEventListener('load', () => {
     for (const [id, q] of [['projNewBtn', '?new=1'], ['projListBtn', '']]) { const b = document.getElementById(id); if (b) b.onclick = e => { e.preventDefault(); location.href = '/' + q; }; }
-    const rep = t => t.replace(/ส่งคำสั่งถึง Claude แล้ว — รอ[^—]*/g, 'กำลังคำนวณในเครื่องนี้ ').replace(/Run สกิล rc-1story-bim-cad-boq-design อีกครั้ง/g, 'Run คำนวณ').replace(/Claude/g, 'โปรแกรม');
-    const fix = n => { if (n.nodeType === 3) { if (/Claude|Run สกิล/.test(n.nodeValue)) n.nodeValue = rep(n.nodeValue); return; }
+    const rep = t => t.replace(/ส่งคำสั่งถึง Claude แล้ว — รอ[^—]*/g, 'กำลังคำนวณในเครื่องนี้ ').replace(/Run สกิล rc-1story-bim-cad-boq-design อีกครั้ง/g, 'Run คำนวณ').replace(/Claude/g, 'โปรแกรม').replace(/ดูความคืบหน้าในเธรดคอมเมนต์( \(ไอคอนคอมเมนต์ของหน้า\))?/g, 'ดูความคืบหน้าในหน้าต่างนี้และแถบสถานะด้านล่าง').replace(/Run สกิล/g, 'Run');
+    const fix = n => { if (n.nodeType === 3) { if (/Claude|Run สกิล|เธรดคอมเมนต์/.test(n.nodeValue)) n.nodeValue = rep(n.nodeValue); return; }
       if (!n.ownerDocument || /^(SCRIPT|STYLE|TEXTAREA|INPUT)$/.test(n.nodeName)) return;
-      const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode())) if (/Claude|Run สกิล/.test(t.nodeValue)) t.nodeValue = rep(t.nodeValue); };
+      const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode())) if (/Claude|Run สกิล|เธรดคอมเมนต์/.test(t.nodeValue)) t.nodeValue = rep(t.nodeValue); };
     fix(document.body);
     new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) fix(n); }).observe(document.body, {subtree:true, childList:true});
     const hb = document.createElement('a'); hb.href = '/'; hb.textContent = '⌂ หน้าแรก'; hb.title = 'รายการโครงการ (StabiX Gen)';
