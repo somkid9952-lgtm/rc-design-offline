@@ -150,6 +150,8 @@ def import_pdf(src, wd, scale=100, page=1):
         progress(15 + i * 8, "อ่านแบบ: " + s); istep(os.path.join(H, s + ".py"), cwd=wd)
     if istep(os.path.join(H, "sheets.py"), src, page, cwd=wd, check=False).returncode != 0: open(os.path.join(wd, "sheets.json"), "w").write("[]")
     for s in ("assemble", "overlay"): progress(85 if s == "assemble" else 95, "ประกอบโมเดล" if s == "assemble" else "ภาพซ้อนแบบ"); istep(os.path.join(H, s + ".py"), cwd=wd)
+    progress(98, "แบบพื้นหลังสำหรับตรวจแปลน 2D")
+    if istep(os.path.join(H, "struct_post.py"), src, page, cwd=wd, check=False).returncode != 0: _note("ไม่ได้แบบพื้นหลังของหน้าต่างตรวจแปลน 2D")
     return os.path.join(wd, "project.json")
 
 

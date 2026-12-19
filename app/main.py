@@ -61,6 +61,15 @@ def meta(pid):
 def save_meta(pid, m):
     json.dump(m, open(os.path.join(PROJ, pid, "rcdesign.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
+def needs_review(d):
+    """the drawing was read but its 2D plan review has not been confirmed yet (the model page opens the review first)"""
+    try:
+        pj = json.load(open(os.path.join(d, "project.json"), encoding="utf-8"))
+        if not pj.get("plan_review"): return False
+        ed = json.load(open(os.path.join(d, "edits.json"), encoding="utf-8")) if os.path.exists(os.path.join(d, "edits.json")) else {}
+        return not (ed.get("par") or {}).get("plan_ok")
+    except Exception: return False
+
 def projects():
     out = []
     for pid in sorted(os.listdir(PROJ)):
@@ -68,7 +77,7 @@ def projects():
         if not os.path.isdir(d): continue
         m = meta(pid); html = os.path.join(d, "out", "Structural_Model_3D.html")
         st = db_get(pid, "runs/status") or {}
-        out.append(dict(id=pid, name=m.get("name", pid), created=m.get("created"), src=m.get("src", []), has_model=os.path.exists(html),
+        out.append(dict(id=pid, name=m.get("name", pid), created=m.get("created"), src=m.get("src", []), has_model=os.path.exists(html), review=needs_review(d),
                         updated=time.strftime("%d/%m/%Y %H:%M", time.localtime(os.path.getmtime(html))) if os.path.exists(html) else "",
                         job=job_public(pid), status=st))
     return sorted(out, key=lambda p: p.get("created") or "", reverse=True)

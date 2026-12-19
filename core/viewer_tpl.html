@@ -506,14 +506,14 @@ figure.secfig text{font-family:inherit}
   <button data-pt="fill" aria-pressed="false" title="คลิกภายในช่องคาน: พื้นเต็มช่องระหว่างคานรอบด้าน">เติมพื้นในช่อง</button>
   <label>ชนิดพื้น<select id="plSk"><option value="plank">PS สำเร็จรูป</option><option value="twoway">S1 หล่อในที่</option><option value="ground">GS วางบนดิน</option></select></label>
   <span class="sep"></span>
-  <label><input type="checkbox" id="plUl" checked> แบบสถาปัตย์</label><label>ความเข้ม<input type="range" id="plUo" min="0.1" max="1" step="0.05" value="0.55" style="width:80px"></label>
+  <label><input type="checkbox" id="plUl" checked> แบบพื้นหลัง</label><label>ความเข้ม<input type="range" id="plUo" min="0.1" max="1" step="0.05" value="0.55" style="width:80px"></label>
   <label><input type="checkbox" id="plDim" checked> ระยะช่วง</label>
   <span class="sep"></span><button id="plUndo" title="เลิกทำ (Ctrl+Z)">↶ เลิกทำ</button><button id="plFit">พอดีจอ</button>
 </div>
 <div class="pltb" id="plSkRow" hidden><b>กริด</b><label>ช่วง X (ม.)<input id="plGx" value="4, 4, 4" style="width:130px"></label><label>ช่วง Y (ม.)<input id="plGy" value="4, 4" style="width:110px"></label>
   <button id="plGset">ใช้กริด</button><span class="sep"></span><button id="plGcol" title="วางเสาทุกจุดตัดของกริด">เสาทุกจุดตัดกริด</button><button id="plGbeam" title="คานคอดินตามแนวกริดทุกช่วง">คานตามแนวกริด</button>
   <span style="font-size:12px;color:#555">ตัวอย่าง “4, 3.5, 4” = 3 ช่วง ; เปลี่ยนกริดได้ทุกเมื่อ</span></div>
-<div class="pltb" id="plLvRow" hidden><b>ระดับ</b><span id="plLvTabs"></span><span class="sep"></span>
+<div class="pltb" id="plLvRow" hidden><b>ระดับ</b><span id="plLvTabs"></span><button id="plRoof" aria-pressed="false" title="แปลนหลังคา: ซ้อนแบบหลังคา ดูและลบชิ้นส่วนโครงหลังคา เปลี่ยนรูปแบบหลังคา">หลังคา</button><button id="plRoofT" hidden title="เลือกรูปแบบหลังคา (ปั้นหยา จั่ว เพิงหมาแหงน แบน …) ทิศทาง ความชัน">รูปแบบหลังคา…</button><span class="sep"></span>
   <button data-pt="wall" aria-pressed="false" title="คลิก 2 จุดบนแนวคานของระดับนี้: ผนังก่อบนคาน">วาดผนังก่อ</button><label>หนา<select id="plWt"><option value="10">10 ซม.</option><option value="20">20 ซม.</option></select></label>
   <button data-pt="swall" aria-pressed="false" title="คลิก 2 จุด: ผนังรับแรงเฉือน ค.ส.ล. (สูงตลอดอาคาร)">ผนังรับแรงเฉือน</button><button data-pt="core" aria-pressed="false" title="ลากกรอบช่องลิฟต์ (ด้านใน): แกนลิฟต์ ค.ส.ล.">แกนลิฟต์</button><label>หนา ค.ส.ล.<select id="plSwT"><option>15</option><option selected>20</option><option>25</option><option>30</option></select></label><label>ประตูลิฟต์<select id="plSwD"><option value="S">ด้านล่าง</option><option value="N">ด้านบน</option><option value="E">ขวา</option><option value="W">ซ้าย</option><option value="">ไม่มี</option></select></label>
   <span class="sep"></span><label>เบอร์คานที่วาด<select id="plMk"></select></label><label>แบบพื้นหลัง<select id="plUlK"><option value="struct">ผังโครงสร้าง</option><option value="arch">ผังสถาปัตย์</option></select></label></div>
@@ -4878,7 +4878,7 @@ function roofDelMember(id) { if (!id) return; const c = rfCur();
   if (ok && sel && sel.userData && sel.userData.kind === 'steel') { sel = null; info.innerHTML = '<p class="hint">ลบแล้ว</p>'; } }
 function roofAddUser(u) { const c = rfCur(), n = Math.max(0, ...(c.user || []).map(z => +(String(z.id).split('-')[1]) || 0)) + 1;
   return roofEdit({user:(c.user || []).concat([Object.assign({id:'U-' + n}, u)])}, `วาด${RFUK[u.kind]} U-${n} — กด Run เพื่อคำนวณใหม่`) ? 'U-' + n : null; }
-window.__roofDel = roofDelMember; window.__roofAddUser = roofAddUser; window.__rfLast = () => { if (!RF_LAST) { const c = rfCur(); if (c.type !== 'asdrawn' && c.type !== 'none') try { RF_LAST = roofAutoJ(rfLines(), Object.assign({z_seat:RG.seat_z}, c)); } catch (e) {} } return RF_LAST; }; window.__rfCur = rfCur;
+window.__roofDel = roofDelMember; window.__rfBase = () => RF_BASE.members; window.__rfOpen = () => openRoofDlg(); window.__roofAddUser = roofAddUser; window.__rfLast = () => { if (!RF_LAST) { const c = rfCur(); if (c.type !== 'asdrawn' && c.type !== 'none') try { RF_LAST = roofAutoJ(rfLines(), Object.assign({z_seat:RG.seat_z}, c)); } catch (e) {} } return RF_LAST; }; window.__rfCur = rfCur;
 $r('rfDelSel').onclick = () => { if (!sel || !sel.userData || sel.userData.kind !== 'steel') { logMsg('คลิกเลือกชิ้นส่วนหลังคาเหล็กในโมเดลก่อน แล้วกดลบ', 'e'); return; } roofDelMember(sel.userData.e.id); };
 $r('rfUndel').onclick = () => { roofEdit({del:[], nopost:[]}, 'คืนชิ้นส่วนหลังคาที่ลบทั้งหมด'); };
 $r('rfUClr').onclick = () => { roofEdit({user:[]}, 'ลบชิ้นที่วาดเองทั้งหมด'); };
@@ -8090,6 +8090,8 @@ function askBox(title, fields, okText) {
 // ===== 2D beam plan (import option 2 review, also opened from the ribbon): columns, ground beams and slabs on the architectural underlay =====
 (function () {
   const $p = id => document.getElementById(id), dlg = $p('planDlg'), svg = $p('plSvg'), side = $p('plSide'), msg = $p('plMsg');
+  let RFM = false;                                     // roof tab of the 2D plan (see rfRender)
+  function rfReset() { RFM = false; $p('plRoof').setAttribute('aria-pressed', 'false'); $p('plRoofT').hidden = true; dlg.querySelectorAll('[data-pt]').forEach(z => { z.disabled = false; }); }
   const UL = M.metadata.underlay, AR = M.metadata.arch || {}, GENC = new Set(AR.gen_cols || []), NS = 'http://www.w3.org/2000/svg';
   let tool = 'sel', pts = [], selI = null, hov = null, vb = null, drag = null;
   // SKETCH mode ("หน้าเปล่า"): the same window draws a new model from nothing — columns / beams / slabs kept here, sent to the skill to build the project
@@ -8108,6 +8110,7 @@ function askBox(title, fields, okText) {
   const el = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const [k, v] of Object.entries(a)) e.setAttribute(k, v); if (txt != null) e.textContent = txt; return e; };
   const lw = () => vb[2] / 900;              // one screen pixel in metres (about)
   function render() {
+    if (RFM) return rfRender();
     if (LVM) return lvRender();
     while (svg.firstChild) svg.firstChild.remove();
     const g = el('g', {}), px = lw();
@@ -8146,7 +8149,7 @@ function askBox(title, fields, okText) {
     const fl = floorLines(), nGen = colsP().filter(c => GENC.has(c.id)).length, sl = floorSlabs();
     if (SKM) $p('plInfo').textContent = `หน้าเปล่า — เสา ${SK.cols.length} ต้น · คานคอดิน ${SK.beams.length} เส้น · พื้น ${SK.slabs.length} แผง`; else $p('plInfo').textContent = `เสา ${colsP().length} ต้น (สกิลเพิ่ม ${nGen}) · คานคอดิน ${fl.length} เส้น · พื้น ${sl.length} แผง`;
     let h = `<h4>สัญลักษณ์</h4><div class="lg"><i style="background:#222"></i>เสาตามแบบ</div><div class="lg"><i style="background:#fff;border:2px solid #e65100"></i>เสาที่สกิลเพิ่ม / ผู้ใช้เพิ่ม</div>
-      <div class="lg"><i style="background:#1f5fbf"></i>คานคอดิน (ตามแนวผนัง)</div><div class="lg"><i style="background:#1a7f37"></i>คานที่วาดเพิ่ม</div>
+      <div class="lg"><i style="background:#1f5fbf"></i>คานคอดิน (ตามแนวผนัง)</div><div class="lg"><i style="background:#1a7f37"></i>คานที่วาดเพิ่ม</div>${SKM ? '' : '<div class="lg"><i style="background:#2e7d32;height:4px"></i>ผนังก่อ 10 ซม. (บนคาน)</div><div class="lg"><i style="background:#f9a825;height:4px"></i>ผนังก่อ 20 ซม.</div>'}
       <div class="lg"><i style="background:#7fc97f"></i>PS</div><div class="lg"><i style="background:#80b1d3"></i>S1</div><div class="lg"><i style="background:#bdbdbd"></i>GS</div>`;
     if (selI) { if (selI.k === 'c') { const c = colsP().find(z => z.id === selI.id); h += c ? `<h4>เสา ${esc(c.id)}</h4>(${c.x.toFixed(2)}, ${c.y.toFixed(2)}) · ${c.b}×${c.h} ซม.${GENC.has(c.id) ? '<br>สกิลเพิ่ม: ปลายผนัง / มุมอาคาร / ช่วงคานยาว' : ''}<br><button data-del>ลบเสา</button>` : ''; }
       else if (selI.k === 'b') { const L = SKM ? floorLines().find(z => z.id === selI.id) : LINESJ[selI.id]; h += L ? `<h4>คาน ${esc(L.id)}</h4>แนว ${L.orient.toUpperCase()} ที่ ${L.fixed.toFixed(2)} ม. · ${L.a.toFixed(2)} → ${L.b.toFixed(2)} ม.<br>รองรับ: ${L.sups.map(s => esc(s[0])).join(', ')}<br><button data-del>ลบคานทั้งเส้น</button>` : ''; }
@@ -8178,6 +8181,7 @@ function askBox(title, fields, okText) {
     for (const e of floorSlabs()) if (q.x > e.x[0] && q.x < e.x[1] && q.y > e.y[0] && q.y < e.y[1]) return {k:'s', id:e.id};
     return null; }
   function delSel() { if (!selI) return; const k = selI.k, id = selI.id;
+    if (k === 'r') { try { window.__roofDel(id); } catch (e) {} say('ลบ ' + id + ' — ดูผลในหน้าโมเดล 3D · กด ⚡ Run เพื่อคำนวณใหม่'); selI = null; render(); return; }
     if (SKM) { SK.hist.push(JSON.stringify([SK.cols, SK.beams, SK.slabs]));
       if (k === 'c') SK.cols.splice(+id.slice(1) - 1, 1); else if (k === 'b') SK.beams.splice(+id.slice(1) - 1, 1); else { const z = floorSlabs().find(e => e.id === id); if (z) SK.slabs.splice(z._i, 1); }
       say('✓ ลบ ' + id); selI = null; render(); return; }
@@ -8193,6 +8197,41 @@ function askBox(title, fields, okText) {
   svg.addEventListener('mousedown', ev => { if (ev.button === 1 || ev.button === 2 || space) { drag = {x:ev.clientX, y:ev.clientY, vb:vb.slice()}; ev.preventDefault(); } });
   window.addEventListener('mouseup', () => { drag = null; }); svg.addEventListener('contextmenu', ev => ev.preventDefault());
   svg.addEventListener('wheel', ev => { ev.preventDefault(); const q = toM(ev), f = ev.deltaY > 0 ? 1.15 : 1 / 1.15; vb = [q.x - (q.x - vb[0]) * f, q.y - (q.y - vb[1]) * f, vb[2] * f, vb[3] * f]; svg.setAttribute('viewBox', vb.join(' ')); render(); }, {passive:false});
+  // ----- roof tab: the roof sheet under the plan, roof beams and the roof frame in plan ; click a member to select, Delete / button to remove (same as the 3D roof tools)
+  const rfUL = () => M.metadata.underlay_roof || (((M.metadata.underlays || {}).roof) || {}).struct || null;
+  const RFK = {rafter:['#c0392b', 'จันทัน'], purlin:['#7f8c8d', 'แป'], ridge:['#d35400', 'อกไก่'], hip:['#d35400', 'ตะเฆ่สัน'], valley:['#d35400', 'ตะเฆ่ราง'], plate:['#16a085', 'อะเส/คานรับจันทัน'], post:['#8e44ad', 'เสาดั้ง'], tie:['#2c3e50', 'ค้ำยัน/ขื่อ'], brace:['#2c3e50', 'ค้ำยัน'], truss:['#34495e', 'โครงถัก'], trusspost:['#34495e', 'เสาโครงถัก']};
+  function rfMembers() { let r = null; try { r = window.__rfLast && window.__rfLast(); } catch (e) {} return (r && r.members) || (window.__rfBase ? window.__rfBase() : []) || []; }
+  function rfMode(on) { RFM = !!on; $p('plRoof').setAttribute('aria-pressed', RFM); $p('plRoofT').hidden = !RFM; selI = null; pts = []; hov = null; tool = 'sel';
+    dlg.querySelectorAll('[data-pt]').forEach(z => { z.setAttribute('aria-pressed', z.dataset.pt === 'sel'); z.disabled = RFM && z.dataset.pt !== 'sel'; });
+    if (RFM) say(rfUL() ? 'แปลนหลังคาซ้อนแบบหลังคา — คลิกชิ้นส่วนเพื่อเลือก แล้วกด Delete หรือ “ลบชิ้นนี้” · เปลี่ยนรูปแบบที่ “รูปแบบหลังคา…”' : 'ไม่พบแบบแปลนหลังคาในไฟล์ — แสดงแบบโครงสร้างเป็นพื้นหลัง'); else say('');
+    render(); }
+  $p('plRoof').onclick = () => rfMode(!RFM);
+  $p('plRoofT').onclick = () => { try { window.__rfOpen(); } catch (e) { say('✗ เปิดหน้าต่างรูปแบบหลังคาไม่ได้'); } };
+  $p('plLvTabs').addEventListener('click', () => { if (RFM) rfMode(false); }, true);
+  function rfRender() {
+    while (svg.firstChild) svg.firstChild.remove();
+    const g = el('g', {}), px = lw(), U = rfUL() || UL || (((M.metadata.underlays || {})[1]) || {}).struct;
+    if (U && $p('plUl').checked) g.append(el('image', {href:'data:image/png;base64,' + U.png, x:U.x0, y:U.y0, width:U.w / U.ppm, height:U.h / U.ppm, opacity:$p('plUo').value, preserveAspectRatio:'none'}));
+    const gr = M.metadata.grids || {X:{}, Y:{}}, [x0, y0, x1, y1] = bounds();
+    for (const [k, v] of Object.entries(gr.X || {})) { g.append(el('line', {x1:v, y1:y0 + 0.3, x2:v, y2:y1 - 0.3, stroke:'#9aa4b2', 'stroke-width':px, 'stroke-dasharray':`${8 * px} ${3 * px}`})); g.append(el('text', {x:v, y:y0 + 0.2, 'font-size':0.3, 'text-anchor':'middle', fill:'#b2182b'}, k)); }
+    for (const [k, v] of Object.entries(gr.Y || {})) { g.append(el('line', {x1:x0 + 0.3, y1:v, x2:x1 - 0.3, y2:v, stroke:'#9aa4b2', 'stroke-width':px, 'stroke-dasharray':`${8 * px} ${3 * px}`})); g.append(el('text', {x:x0 + 0.1, y:v + 0.1, 'font-size':0.3, fill:'#b2182b'}, k)); }
+    for (const c of EB.columns) g.append(el('rect', {x:c.x - 0.1, y:c.y - 0.1, width:0.2, height:0.2, fill:'#222', 'pointer-events':'none'}));
+    for (const [id, L] of Object.entries(LINESJ)) { if (L.level !== 'roof' || isDelL(id)) continue;
+      g.append(el('line', Object.assign({stroke:'#1f5fbf', 'stroke-width':0.15, 'stroke-opacity':0.6, 'pointer-events':'none'}, L.orient === 'x' ? {x1:L.a, y1:L.fixed, x2:L.b, y2:L.fixed} : {x1:L.fixed, y1:L.a, x2:L.fixed, y2:L.b}))); }
+    const ms = rfMembers(), cnt = {};
+    for (const m of ms) { if (!m || !m.a) continue; const on = selI && selI.k === 'r' && selI.id === m.id, c = (RFK[m.kind] || ['#555'])[0]; cnt[m.kind] = (cnt[m.kind] || 0) + 1;
+      if (m.kind === 'post' || !m.b || Math.hypot(m.b[0] - m.a[0], m.b[1] - m.a[1]) < 0.05) g.append(el('circle', {cx:m.a[0], cy:m.a[1], r:on ? 0.16 : 0.11, fill:on ? '#c62828' : c, 'data-k':'r', 'data-id':m.id}));
+      else g.append(el('line', {x1:m.a[0], y1:m.a[1], x2:m.b[0], y2:m.b[1], stroke:on ? '#c62828' : c, 'stroke-width':(on ? 6 : 2.5) * px, 'stroke-linecap':'round', 'data-k':'r', 'data-id':m.id})); }
+    svg.append(g);
+    const cur = (window.__rf && window.__rf.rfCur && window.__rf.rfCur()) || {}, TN = {hip:'ปั้นหยา', gable:'จั่ว', shed:'เพิงหมาแหงน', flat:'พื้นหลังคา (แบน)', none:'ไม่มีโครงหลังคา', asdrawn:'ตามแบบ (ไม่สร้างอัตโนมัติ)'};
+    $p('plInfo').textContent = `หลังคา — ${TN[cur.type] || cur.type || 'ปั้นหยา'} · ชิ้นส่วน ${ms.length} ชิ้น`;
+    let h = '<h4>สัญลักษณ์ (หลังคา)</h4><div class="lg"><i style="background:#1f5fbf"></i>คานหลังคา ค.ส.ล.</div>' + Object.keys(cnt).map(k => `<div class="lg"><i style="background:${(RFK[k] || ['#555'])[0]}"></i>${(RFK[k] || [0, k])[1]} ${cnt[k]}</div>`).join('');
+    if (selI && selI.k === 'r') { const m = ms.find(z => z.id === selI.id);
+      if (m) h += `<h4>${esc((RFK[m.kind] || [0, m.kind])[1])} ${esc(m.id)}</h4>(${m.a[0].toFixed(2)}, ${m.a[1].toFixed(2)})${m.b ? ' → (' + m.b[0].toFixed(2) + ', ' + m.b[1].toFixed(2) + ') ยาว ' + Math.hypot(m.b[0] - m.a[0], m.b[1] - m.a[1], (m.b[2] || 0) - (m.a[2] || 0)).toFixed(2) + ' ม.' : ''}<br><button data-rdel>ลบชิ้นนี้</button>`; }
+    h += '<h4>วิธีใช้</h4>คลิกชิ้นส่วนเพื่อเลือก → Delete หรือ “ลบชิ้นนี้” (ลบเสาดั้งแล้วน้ำหนักถ่ายไปจุดรองรับข้างเคียง) · “รูปแบบหลังคา…” เปลี่ยนชนิด ทิศ ความชัน ระยะจันทัน/แป · วาดชิ้นหลังคาเองทำในหน้าโมเดล 3D (วาด › หลังคา) · เลิกทำ = ↶ ในหน้าโมเดล';
+    side.innerHTML = h; const bd = side.querySelector('[data-rdel]'); if (bd) bd.onclick = () => delSel(); }
+  svg.addEventListener('click', ev => { if (!RFM) return; ev.stopImmediatePropagation(); if (drag || space || ev.button !== 0) return;
+    const t = ev.target.closest && ev.target.closest('[data-k="r"]'); selI = t ? {k:'r', id:t.dataset.id} : null; render(); }, true);
   svg.addEventListener('click', ev => { if (LVM || (!SKM && ['wall', 'swall', 'core'].includes(tool))) return lvClick(ev); if (drag || space || ev.button !== 0) return; const raw = toM(ev);
     if (tool === 'sel') { selI = (!SKM && (lvPickSW(raw) || lvPickWall(raw))) || pickAt(raw); render(); return; }
     const q = snapP(raw);
@@ -8220,11 +8259,11 @@ function askBox(title, fields, okText) {
       else { ST.stairs = (ST.stairs || []).filter(x => x.id !== u.id).concat(u.prev); try { localStorage.setItem(SKEY, JSON.stringify(ST)); } catch (e) {} setStairMeshes(stairList()); say('เลิกลบบันได ' + u.id); }
       render(); return; }
     if (LVM) { const O = (ST.plan && ST.plan.ops) || []; if (!O.length) { say('ไม่มีขั้นที่เลิกทำได้'); return; } const o = O.pop(); if (o.op === 'wall+' && O.length && O[O.length - 1].op === 'wall-') O.pop(); try { localStorage.setItem(SKEY, JSON.stringify(ST)); } catch (e) {} lvLoad(); selI = null; render(); say('เลิกทำ 1 ขั้น'); return; } if (SKM) { const h = SK.hist.pop(); if (h) { [SK.cols, SK.beams, SK.slabs] = JSON.parse(h); render(); say('เลิกทำ 1 ขั้น'); } else say('ไม่มีขั้นที่เลิกทำได้'); return; } closeP(); hGo(-1); try { sessionStorage.setItem('plan-reopen', '1'); } catch (e) {} };
-  function openP() { if (EXPLJ) return openLevels(); LVM = false; LV_K = 1; try { lvLoad(); } catch (e) { G = null; } $p('plLvRow').hidden = !G; $p('plLvTabs').innerHTML = '<i style="font-size:12px">ชั้นเดียว — ความสูงชั้นตั้งใน “ตั้งค่าการออกแบบ”</i>'; $p('plMk').parentElement.hidden = true; $p('plUlK').parentElement.hidden = true; SKM = false; $p('plSkRow').hidden = true; $p('plOk').textContent = 'ยืนยันแปลน → ดูโมเดล 3D'; $p('plT').textContent = 'แปลนคาน 2D — ตรวจและแก้ก่อนสร้างโมเดล 3D'; vb = null; dlg.hidden = false; if (!vb) fit(); render(); say(M.metadata.import_mode === 'arch' && M.metadata.plan_review ? 'แปลนนี้สกิลวาดจากแบบสถาปัตย์ — ตรวจตำแหน่งเสา คาน และพื้น แก้ได้ที่นี่ แล้วกด “ยืนยันแปลน”' : ''); }
+  function openP() { rfReset(); if (EXPLJ) return openLevels(); LVM = false; LV_K = 1; try { lvLoad(); } catch (e) { G = null; } $p('plLvRow').hidden = !G; $p('plLvTabs').innerHTML = '<i style="font-size:12px">ชั้นเดียว — ความสูงชั้นตั้งใน “ตั้งค่าการออกแบบ”</i>'; $p('plMk').parentElement.hidden = true; $p('plUlK').parentElement.hidden = true; SKM = false; $p('plSkRow').hidden = true; $p('plOk').textContent = 'ยืนยันแปลน → ดูโมเดล 3D'; $p('plT').textContent = 'แปลนคาน 2D — ตรวจและแก้ก่อนสร้างโมเดล 3D'; vb = null; dlg.hidden = false; if (!vb) fit(); render(); say(M.metadata.import_mode === 'arch' && M.metadata.plan_review ? 'แปลนนี้สกิลวาดจากแบบสถาปัตย์ — ตรวจตำแหน่งเสา คาน และพื้น แก้ได้ที่นี่ แล้วกด “ยืนยันแปลน”' : ''); }
   function closeP() { dlg.hidden = true; pts = []; }
   $p('plX').onclick = $p('plLater').onclick = closeP;
   function gridParse(t) { const v = String(t || '').split(/[ ,;]+/).map(Number).filter(x => x > 0 && x < 30); const out = [0]; for (const d of v) out.push(+(out[out.length - 1] + d).toFixed(3)); return v.length ? out : []; }
-  function openSketch() { LVM = false; $p('plLvRow').hidden = true; SKM = true; selI = null; pts = []; vb = null; $p('plSkRow').hidden = false; $p('plT').textContent = 'หน้าเปล่า — วาดโมเดลเองทั้งหมด (เสา คานคอดิน พื้น)';
+  function openSketch() { rfReset(); LVM = false; $p('plLvRow').hidden = true; SKM = true; selI = null; pts = []; vb = null; $p('plSkRow').hidden = false; $p('plT').textContent = 'หน้าเปล่า — วาดโมเดลเองทั้งหมด (เสา คานคอดิน พื้น)';
     $p('plOk').textContent = 'สร้างโมเดลจากแปลนนี้'; if (!SK.grid.X.length) { SK.grid.X = gridParse($p('plGx').value); SK.grid.Y = gridParse($p('plGy').value); }
     dlg.hidden = false; fit(); render(); say('ตั้งกริด (ระยะช่วงคั่นด้วยจุลภาค) แล้ววางเสา/คานเอง หรือกด “เสาทุกจุดตัดกริด” / “คานตามแนวกริด” เพื่อเริ่มเร็ว'); }
   $p('plGset').onclick = () => { SK.grid.X = gridParse($p('plGx').value); SK.grid.Y = gridParse($p('plGy').value); fit(); render(); };
@@ -8416,7 +8455,7 @@ function askBox(title, fields, okText) {
     if (tool === 'beam') { if (lvLines().some(L => L.o === (ox ? 'x' : 'y') && Math.abs(L.f - f) < 0.02 && Math.min(L.b, hi) - Math.max(L.a, lo) > 0.1)) { say('✗ ซ้อนกับคานที่มีอยู่'); return; }
       const id = lvNext((LV_K > 1 ? 'L' + LV_K + '-' : '') + 'P-' + (ox ? 'X' : 'Y'), new Set(Object.keys(G.lines)));
       pts = [q]; lvOp({op:'beam+', id, lev:LV_K, o:ox ? 'x' : 'y', f:+f.toFixed(3), a:+lo.toFixed(3), b:+hi.toFixed(3), mark:$p('plMk').value || 'B1'}, `เพิ่มคาน ${id} ยาว ${(hi - lo).toFixed(2)} ม. · คลิกต่อ หรือ Esc`); return; } }
-  function openLevels() { LVM = true; SKM = false; selI = null; pts = []; lvLoad(); LV_K = 1; $p('plSkRow').hidden = true; $p('plLvRow').hidden = false; $p('plMk').parentElement.hidden = false; $p('plUlK').parentElement.hidden = !M.metadata.underlays;
+  function openLevels() { rfReset(); LVM = true; SKM = false; selI = null; pts = []; lvLoad(); LV_K = 1; $p('plSkRow').hidden = true; $p('plLvRow').hidden = false; $p('plMk').parentElement.hidden = false; $p('plUlK').parentElement.hidden = !M.metadata.underlays;
     $p('plT').textContent = 'แปลน 2 มิติ ทุกระดับ — ตรวจและแก้ก่อนสร้างโมเดล'; $p('plOk').textContent = 'ยืนยันแปลน → สร้างโมเดล (⚡ Run)'; $p('plUlK').value = (M.metadata.underlays || {})[1] && (M.metadata.underlays || {})[1].arch ? 'arch' : 'struct';
     lvTabs(); dlg.hidden = false; const [x0, y0, x1, y1] = lvBounds(); vb = [x0, y0, x1 - x0, y1 - y0]; svg.setAttribute('viewBox', vb.join(' ')); render(); say('ตรวจทีละระดับ: เสา คาน พื้น ผนัง และระดับ/ความสูงชั้น (แผงขวา) แล้วกดยืนยัน'); }
   async function lvConfirm() { ST.par = Object.assign({}, ST.par || {}, {plan_ok:true}); try { localStorage.setItem(SKEY, JSON.stringify(ST)); } catch (e) {} closeP(); setPending(1);

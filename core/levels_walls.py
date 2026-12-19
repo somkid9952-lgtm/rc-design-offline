@@ -177,6 +177,13 @@ def main(src, work):
                 for a, b in m:
                     if b - a >= 0.3: walls.append([lid, round(a, 3), round(b, 3), "auto", str(t), "ผนังหนา %d ซม. ตามแบบสถาปัตย์ %s" % (t, kinds[j][1])]); nb += 1
         rep.append(dict(k=kk, arch=kinds[j][1], walls=nb, m=float(round(sum(w[2] - w[1] for w in walls if (kk == 1 and not w[0].startswith("L")) or w[0].startswith("L%d-" % kk)), 1)), off_beam=float(round(lost, 1))))
+    try:                                        # the roof plan, laid on the lowest structural plan by the grid labels they share (2D review › หลังคา)
+        rr = [j for j, (kind, _t, _l) in enumerate(kinds) if kind == "roof"]; k1 = min(LV); i1 = LV[k1]["plan"]
+        if rr and i1 < len(plans):
+            pd1 = os.path.join(work, "lv_%d" % i1); pc1 = json.load(open(os.path.join(pd1, "pcfg.json"))) if os.path.exists(os.path.join(pd1, "pcfg.json")) else {}
+            xf1 = _xf(plans[i1]["bbox"], k, pc1, off.get(k1, (0.0, 0.0))); sh = _shift(plans[i1], plans[rr[0]])
+            if sh: U["roof"] = {"struct": _underlay(D, plans[rr[0]]["bbox"], lambda X, Y: xf1(X + sh[0], Y + sh[1]), os.path.join(work, "ul_roof.png"))}
+    except Exception as e: print("roof underlay:", e)
     PJ["walls"] = walls; PJ["walls_src"] = "arch" if walls else PJ.get("walls_src"); PJ["underlays"] = U
     PJ["plan_review"] = True                    # the model page opens the 2D plan review first (checked levels → ⚡ Run)
     notes = [dict(kind="warn", t=w) for w in R.get("warnings") or []] + [dict(kind="fix", t=f) for f in R.get("fixes") or []]
