@@ -344,6 +344,7 @@ figure.secfig text{font-family:inherit}
     <button class="big" id="xDel" title="ลบชิ้นที่เลือก หรือกดแล้วคลิกชิ้นที่จะลบ: เสา (เลือกส่วน) คาน คานหลังคา พื้น พื้นยื่น ชิ้นหลังคาเหล็ก บันได"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 9h18M12 9V6h8v3M9 9l1.5 18h11L23 9"/></svg>ลบชิ้นส่วน</button>
     <button class="big" id="qaLv" title="เลือกทั้งชั้น: แสดงเฉพาะชั้น / ลบทั้งชั้น"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M16 5 4 11l12 6 12-6z" fill="currentColor" fill-opacity=".2"/><path d="M4 16l12 6 12-6M4 21l12 6 12-6" stroke-dasharray="2 2"/></svg>เลือกทั้งชั้น</button>
     <button class="big" id="qaCopy" title="คัดลอกเสา/คาน/พื้นที่เลือก: ระยะ ΔX ΔY ΔZ × จำนวนชุด หรือคลิกจุดวาง"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="5" width="15" height="15" rx="1.5"/><rect x="12" y="12" width="15" height="15" rx="1.5"/></svg>คัดลอก</button>
+    <button class="big" id="qaMerge" title="รวมคาน (Member Assignment): เลือกคานแนวเดียวกันที่ต่อกัน 2 ชิ้นขึ้นไป (Ctrl+คลิก หรือลากกรอบ) → รวมเป็นคานต่อเนื่องชิ้นเดียว ; คานที่มาฝากกลางช่วงจะวางบนคานนี้ (กด J)"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 16h11M18 16h11"/><path d="M12 12l4 4-4 4M20 12l-4 4 4 4"/><path d="M3 22h26" stroke-dasharray="2 2"/></svg>รวมคาน</button>
     <button class="big" id="qaMove" title="ย้ายชิ้นส่วน: เลือก เสา คาน พื้น บันได ผนัง/แกนลิฟต์ (คลิก หรือลากกรอบ) แล้วใส่ระยะ ΔX ΔY หรือคลิกจุดวาง — กดปุ่มนี้ก่อนเลือกก็ได้ (เลือกชิ้นแรกแล้วหน้าต่างย้ายเปิดเอง) · คีย์ลัด M"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M16 4v24M4 16h24"/><path d="M12 8l4-4 4 4M12 24l4 4 4-4M8 12l-4 4 4 4M24 12l4 4-4 4"/></svg>ย้าย</button>
     <button class="big" id="qaCx" title="คลิกบนคานเพื่อวางเสาใหม่ (Cx) — แบ่งช่วงคานที่เสา"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="26" height="6"/><rect x="13" y="13" width="6" height="12"/><path d="M10 28h12"/></svg>เสาบนคาน (Cx)</button>
     <button class="big" id="qaColH" title="ความสูงเสา รายต้นหรือทุกต้น"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="12" y="5" width="8" height="22"/><path d="M5 5v22M3 7l2-2 2 2M3 25l2 2 2-2"/></svg>ความสูงเสา</button>
@@ -3764,6 +3765,46 @@ function snapCands() {
   return {X:[...X], Y:[...Y]};
 }
 function snap1(v, arr) { let b = null, d = 0.3; for (const a of arr) if (Math.abs(a - v) < d) { d = Math.abs(a - v); b = a; } return b !== null ? {v:+b.toFixed(3), s:true} : {v:Math.round(v / 0.05) * 0.05, s:false}; }
+// ===== MIDAS-style nodes: the joints of the model on the drawing plane (columns, beam ends and supports, beam crossings, slab corners, roof members,
+// grid crossings) shown as points while drawing ; the pointer snaps to the nearest node within NODE_PX screen pixels — exact coordinates, any zoom
+const NODE_PX = 14, NODEG = new THREE.Group(); NODEG.renderOrder = 11; scene.add(NODEG);
+const NODE_TEX = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d');      // round node: coloured dot with a dark ring (and a white halo)
+  g.beginPath(); g.arc(16, 16, 14, 0, 7); g.fillStyle = '#ffffff'; g.fill(); g.beginPath(); g.arc(16, 16, 12, 0, 7); g.fillStyle = '#202020'; g.fill(); g.beginPath(); g.arc(16, 16, 9, 0, 7); g.fillStyle = '#ffffff'; g.fill(); return new THREE.CanvasTexture(c); })();
+let NODES = [], NODE_KEY = '', NODE_HOV = null, DIN = '', LASTQ = null, DCHAIN = null;
+const lzOf = L => L.level === 'roof' ? ZSEAT : L.level === 'mid' ? +(L.z !== undefined ? L.z : L.z_top) : (EXPLJ && L.lev && M.storeys && M.storeys.levz && M.storeys.levz[L.lev] != null ? +M.storeys.levz[L.lev] : ZFLR);
+function nodeList(z, roof) {
+  const out = [], at = {}, R_ = {c:0, e:1, x:2, r:2, s:3, g:4};
+  const add = (x, y, k, t) => { const key = (+x).toFixed(2) + ',' + (+y).toFixed(2), o = at[key];
+    if (o) { if (R_[k] < R_[o.k]) { o.k = k; o.t = t; } return; } at[key] = {x:+(+x).toFixed(3), y:+(+y).toFixed(3), k, t}; out.push(at[key]); };
+  for (const c of EB.columns) if (!(ST.delCols || []).includes(c.id)) add(c.x, c.y, 'c', 'เสา ' + c.id);
+  const Ls = EB.lines.filter(L => !isDelL(L.id) && Math.abs(lzOf(L) - z) < 0.05);
+  for (const L of Ls) { const pt = v => L.orient === 'x' ? [v, L.fixed] : [L.fixed, v];
+    add(...pt(L.a), 'e', 'ปลายคาน ' + L.id); add(...pt(L.b), 'e', 'ปลายคาน ' + L.id); for (const s_ of L.sups || []) add(...pt(s_[1]), 'e', 'จุดรองรับคาน ' + L.id); }
+  for (const A of Ls) for (const B of Ls) { if (A.orient !== 'x' || B.orient !== 'y') continue;
+    if (B.fixed >= A.a - 0.01 && B.fixed <= A.b + 0.01 && A.fixed >= B.a - 0.01 && A.fixed <= B.b + 0.01) add(B.fixed, A.fixed, 'x', `จุดตัดคาน ${A.id} × ${B.id}`); }
+  for (const e of M.elements) if (e.type === 'slab' && active(e) && Math.abs((e.lev && EXPLJ && M.storeys.levz[e.lev] != null ? +M.storeys.levz[e.lev] : ZFLR) - z) < 0.05)
+    for (const x of e.x) for (const y of e.y) add(x, y, 's', 'มุมพื้น ' + e.id);
+  if (roof) { let R = null; try { R = window.__rfLast && window.__rfLast(); } catch (er) {} for (const m of (R && R.members) || []) for (const e of [m.a, m.b]) if (e) add(e[0], e[1], 'r', 'ปลาย' + ((RFUK || {})[m.kind] || 'ชิ้นหลังคา') + ' ' + m.id); }
+  const G = M.metadata.grids || {X:{}, Y:{}};
+  for (const [gx, x] of Object.entries(G.X || {})) for (const [gy, y] of Object.entries(G.Y || {})) add(x, y, 'g', `กริด ${gx}/${gy}`);
+  return out; }
+window.__draw = {nodes:() => NODES, chain:() => DCHAIN, hov:() => NODE_HOV, din:() => DIN};      // test hook
+function nodeZ() { return DRAW === 'roof' ? ZSEAT : (BDRAW() && dpts.length ? dzMid() : dz()); }
+function nodeRefresh() {
+  if (!DRAW || DRAW === 'cs' || DRAW === 'curve') { if (NODEG.children.length) { while (NODEG.children.length) { const c = NODEG.children.pop(); c.geometry.dispose(); } } NODES = []; NODE_KEY = ''; return; }
+  const z = nodeZ(), key = [DRAW, z.toFixed(3), EB.lines.length, ST.add.beams.length, EB.columns.length, ST.delLines.length, M.elements.length, (ST.roof ? JSON.stringify(ST.roof).length : 0)].join('|');
+  if (key === NODE_KEY) return; NODE_KEY = key; NODES = nodeList(z, DRAW === 'roof');
+  while (NODEG.children.length) { const c = NODEG.children.pop(); c.geometry.dispose(); }
+  for (const [ks, col, sz] of [[['g'], 0x8a94a6, 8], [['s'], 0x2e7d32, 10], [['c', 'e', 'x', 'r'], 0x1565c0, 12]]) {
+    const pts = NODES.filter(n => ks.includes(n.k)).map(n => P(n.x, n.y, z + 0.02)); if (!pts.length) continue;
+    const g = new THREE.Points(new THREE.BufferGeometry().setFromPoints(pts), new THREE.PointsMaterial({color:col, size:sz, map:NODE_TEX, alphaTest:0.3, sizeAttenuation:false, depthTest:false, transparent:true}));
+    g.renderOrder = 11; NODEG.add(g); } }
+function nodeSnap(z, only) {                     // nearest node to the pointer (screen pixels) ; only = filter
+  const r = renderer.domElement.getBoundingClientRect(); let best = null;
+  for (const n of NODES) { if (only && !only(n)) continue; const v = P(n.x, n.y, z).project(cam);
+    const d = Math.hypot((v.x - mv.x) * r.width / 2, (v.y - mv.y) * r.height / 2) + (n.k === 'g' ? 4 : 0);
+    if (d < NODE_PX && (!best || d < best.d)) best = {n, d}; }
+  return best ? best.n : null; }
 function drawPoint() {
   if (DRAW === 'cs') return csDrawPoint();
   if (DRAW === 'roof') return rfDrawPoint();
@@ -3776,9 +3817,14 @@ function drawPoint() {
   if (h && !SLV() && (h.object.userData.kind === 'column' || h.object.userData.kind === 'pedestal' || h.object.userData.kind === 'beam')) p = pickPoint(h);
   else { const pl = new THREE.Plane(new THREE.Vector3(0, 1, 0), -dz()); if (ray.ray.intersectPlane(pl, hitP)) p = {x:hitP.x, y:hitP.z}; }
   if (!p) return null;
+  nodeRefresh(); const zN = nodeZ(); NODE_HOV = null;
   const C = snapCands(), sx = snap1(p.x, C.X), sy = snap1(p.y, C.Y);
   let q = {x:sx.v, y:sy.v, s:sx.s && sy.s};
-  if (DRAW === 'beam' && dpts.length) { const a = dpts[0]; if (Math.abs(q.x - a.x) >= Math.abs(q.y - a.y)) q.y = a.y; else q.x = a.x; }   // beams run along X or Y
+  if (DRAW === 'beam' && dpts.length) { const a = dpts[0], ax = Math.abs(p.x - a.x) >= Math.abs(p.y - a.y);           // beams run along X or Y
+    if (ax) q.y = a.y; else q.x = a.x;
+    const n = nodeSnap(zN, m => ax ? Math.abs(m.y - a.y) < 0.005 : Math.abs(m.x - a.x) < 0.005);                    // a node on that line
+    if (n) { q = {x:n.x, y:n.y, s:true}; NODE_HOV = n; } }
+  else if (!(DRAW === 'beam' && AUTOLV() && !dpts.length && h && h.object.userData.kind === 'column')) { const n = nodeSnap(zN); if (n) { q = {x:n.x, y:n.y, s:true}; NODE_HOV = n; } }
   return q;
 }
 function pv(pts, col, closed) {
@@ -3787,7 +3833,9 @@ function pv(pts, col, closed) {
 }
 function preview(q) {
   while (dprev.children.length) { const c = dprev.children.pop(); c.geometry && c.geometry.dispose(); }
+  nodeRefresh(); LASTQ = q || LASTQ;
   if (!DRAW || !q) { csTip(null); return; }
+  if (DRAW !== 'cs' && DRAW !== 'curve') csTip(DIN ? `พิมพ์: ${DIN} ↵` : NODE_HOV ? `${NODE_HOV.t} (${NODE_HOV.x.toFixed(2)}, ${NODE_HOV.y.toFixed(2)})` : null);
   if (DRAW === 'cs') { csDrawPreview(q); return; }
   if (DRAW === 'roof') { rfDrawPreview(q); return; }
   const z = dz() + 0.03, col = 0xc2185b;
@@ -3863,7 +3911,10 @@ function cxOnLevel(p, u) {          // Cx on a beam of an upper level: the colum
   planPush({op:'col+', id:'CX' + i, x, y, base, top:t});
   return {ok:true, msg:`✓ เพิ่มเสา CX${i} ตั้งบนคาน ${L.id || ''} ${lvNm(base)} ที่ (${x.toFixed(2)}, ${y.toFixed(2)}) ถึง${lvNm(t)} — ไม่มีตอม่อ/ฐานราก น้ำหนักลงคาน (มีผลเมื่อ ⚡ Run)`}; }
 const slabGhostG = new THREE.Group(); scene.add(slabGhostG);
-function mvGhosts(zl) {      // pending moves (plan op mv): the member at its new place (green)
+function mvGhosts(zl) {      // pending moves (plan op mv): the member at its new place (green) ; pending member merges (orange band)
+  for (const o of planOpsJ().filter(o => o.op === 'merge')) { const L = LINESJ[o.id]; if (!L) continue; const z = lzOf(L) + 0.06, len = o.b - o.a, mid = (o.a + o.b) / 2;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(L.orient === 'x' ? len : 0.30, 0.06, L.orient === 'x' ? 0.30 : len), new THREE.MeshBasicMaterial({color:0xef6c00, transparent:true, opacity:0.55, depthWrite:false}));
+    m.position.copy(L.orient === 'x' ? P(mid, L.fixed, z) : P(L.fixed, mid, z)); slabGhostG.add(m); }
   for (const o of planOpsJ().filter(o => o.op === 'mv')) {
     const gm = new THREE.MeshBasicMaterial({color:0x2e7d32, transparent:true, opacity:0.45, depthWrite:false}), dx = +o.dx || 0, dy = +o.dy || 0;
     const add = (g, x, y, z) => { const m = new THREE.Mesh(g, gm); m.position.copy(P(x, y, z)); slabGhostG.add(m); };
@@ -3888,8 +3939,13 @@ function slabGhosts() { while (slabGhostG.children.length) { const c = slabGhost
     const g = new THREE.BufferGeometry().setFromPoints([r[0], r[1], r[2], r[0], r[2], r[3]]);
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({color:0x2e7d32, transparent:true, opacity:0.35, side:THREE.DoubleSide, depthWrite:false})); slabGhostG.add(m);
     const lg = new THREE.BufferGeometry().setFromPoints(r.concat([r[0]])); slabGhostG.add(new THREE.Line(lg, new THREE.LineBasicMaterial({color:0x2e7d32}))); } }
+let DRAW_SAVED = null;
+const DRAW_HIDE = ['mw', 'roofc', 'wtie', 'ldf', 'ldr', 'lds', 'ltr', 'dgf', 'dgr', 'eqk', 'wnd', 'cpl', 'rbar'];     // busy layers put away while drawing (nodes stay readable)
+function drawQuiet(on) {
+  if (on && !DRAW_SAVED) { DRAW_SAVED = {}; for (const k of DRAW_HIDE) if (groups[k]) { DRAW_SAVED[k] = groups[k].visible; groups[k].visible = false; } }
+  if (!on && DRAW_SAVED) { for (const [k, v] of Object.entries(DRAW_SAVED)) if (groups[k]) groups[k].visible = v; DRAW_SAVED = null; } }
 function setDraw(m) {
-  DRAW = DRAW === m ? null : m; dpts = []; PICK = null;
+  DRAW = DRAW === m ? null : m; dpts = []; PICK = null; DCHAIN = null; DIN = ''; NODE_KEY = ''; nodeRefresh(); try { drawQuiet(!!DRAW); } catch (e) {}
   document.querySelectorAll('[data-draw]').forEach(b => b.setAttribute('aria-pressed', b.dataset.draw === DRAW));
   dLv.style.display = BDRAW() || DRAW === 'cs' ? '' : 'none'; dSk.style.display = DRAW === 'slab' ? '' : 'none'; slvInit();
   dbo.hidden = DRAW !== 'beam'; if (DRAW === 'beam') dboRender();
@@ -3915,9 +3971,18 @@ function drawClick(q) {
         const z = colClickZ(c, DCOLZ.z); document.getElementById('drawZ').value = z.toFixed(3); q = {x:c.x, y:c.y, s:true};
         dpts = [q]; dmsg.textContent = `วาดคานที่เสา ${c.id} ระดับ +${z.toFixed(2)}${Math.abs(z - colTopJ(c)) < 1e-6 ? ' (หัวเสา)' : Math.abs(z - ZFLR) < 1e-6 ? ' (ระดับคานคอดิน)' : ''} → คลิกเสาต้นถัดไป หรือจุดปลายคานยื่น · Esc = จบ`; return; }
       dpts = [q]; dmsg.textContent = dtext(q); return; }
-    const a = dpts[0]; if (Math.hypot(q.x - a.x, q.y - a.y) < 0.3) return;
+    const a = dpts[0]; if (Math.hypot(q.x - a.x, q.y - a.y) < 0.05) return;
     const ox = Math.abs(q.y - a.y) < 1e-6, lv = drawLevelOf(dzMid());
-    const r = addBeamQ(Object.assign({level:lv.level, z:lv.z, orient:ox ? 'x' : 'y', fixed:ox ? a.y : a.x, a:ox ? Math.min(a.x, q.x) : Math.min(a.y, q.y), b:ox ? Math.max(a.x, q.x) : Math.max(a.y, q.y)}, dboSpec()));
+    const nf = {level:lv.level, z:lv.z, orient:ox ? 'x' : 'y', fixed:ox ? a.y : a.x, a:ox ? Math.min(a.x, q.x) : Math.min(a.y, q.y), b:ox ? Math.max(a.x, q.x) : Math.max(a.y, q.y)};
+    // member assignment while drawing: the next piece of a straight run joins the beam just drawn (one continuous member, as MIDAS "member")
+    const pr = DCHAIN && ST.add.beams.find(b => b.id === DCHAIN);
+    let r = null;
+    if (pr && pr.orient === nf.orient && pr.level === nf.level && Math.abs(pr.fixed - nf.fixed) < 1e-3 && (pr.level !== 'mid' || Math.abs(pr.z - nf.z) < 1e-3) && (Math.abs(pr.b - nf.a) < 1e-3 || Math.abs(pr.a - nf.b) < 1e-3)) {
+      const k_ = JSON.parse(JSON.stringify(pr));
+      if (removeBeam(k_.id, true) === true) { r = addBeamQ(Object.assign({}, dboSpec(), nf, {a:Math.min(k_.a, nf.a), b:Math.max(k_.b, nf.b), mat:'rc', mark:k_.mark}));
+        if (r.ok) r.msg = `ต่อคานเป็นชิ้นเดียว: ` + r.msg; else { addBeamQ(Object.assign({}, dboSpec(), {level:k_.level, z:k_.z, orient:k_.orient, fixed:k_.fixed, a:k_.a, b:k_.b, mat:'rc', mark:k_.mark})); r = null; } } }
+    if (!r) r = addBeamQ(Object.assign(nf, dboSpec()));
+    DCHAIN = r.ok && dboSpec().mat !== 'steel' ? r.id : null;
     dpts = r.ok ? [q] : [a];
     dmsg.textContent = (r.ok ? '✓ ' : '✗ ') + r.msg + (r.ok ? ' · คลิกต่อเพื่อวางคานถัดไปจากจุดนี้ หรือ Esc' : '');
   } else if (DRAW === 'curve') {
@@ -3929,7 +3994,7 @@ function drawClick(q) {
   } else if (DRAW === 'slab') {
     if (!dpts.length) { dpts = [q]; dmsg.textContent = dtext(q); return; }
     const a = dpts[0]; dpts = [];
-    if (Math.abs(q.x - a.x) < 0.3 || Math.abs(q.y - a.y) < 0.3) { dmsg.textContent = '✗ พื้นต้องกว้างอย่างน้อย 0.30 ม. ทั้งสองด้าน — คลิกมุมแรกใหม่'; return; }
+    if (Math.abs(q.x - a.x) < 0.1 || Math.abs(q.y - a.y) < 0.1) { dmsg.textContent = '✗ พื้นต้องกว้างอย่างน้อย 0.10 ม. ทั้งสองด้าน — คลิกมุมแรกใหม่'; return; }
     if (SLV()) { dmsg.textContent = slabOnLevel(SLV(), Math.min(a.x, q.x), Math.max(a.x, q.x), Math.min(a.y, q.y), Math.max(a.y, q.y)) + ' · คลิกมุมแรกของพื้นถัดไป หรือ Esc'; preview(null); return; }
     const [k, sp] = dSk.value.split('-');
     $('nsK').value = k; $('nsK').onchange(); if (sp) $('nsS').value = sp;
@@ -4043,7 +4108,29 @@ renderer.domElement.addEventListener('pointermove', e => {
   const q = drawPoint(); preview(q); if (q) dmsg.textContent = dtext(q);
 });
 window.addEventListener('keydown', e => { if (e.key === 'Escape' && window.__delPick) { window.__delPick = false; renderer.domElement.style.cursor = ''; logMsg('ยกเลิกการลบ'); } });
-window.addEventListener('keydown', e => { if (e.key === 'Escape' && DRAW) { if (dpts.length && DRAW !== 'col') { dpts = []; preview(null); dmsg.textContent = dtext(null); } else setDraw(DRAW); } });
+// typed distance / coordinates while drawing (as MIDAS): 4.5 ↵ = length from the last point toward the pointer (beams: along X or Y) ;
+// x,y ↵ = absolute point ; @dx,dy ↵ = relative to the last point — the typed point is placed like a click
+window.addEventListener('keydown', e => {
+  if (!DRAW || DRAW === 'cs' || DRAW === 'curve' || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+  const hint = () => { dmsg.textContent = `พิมพ์ระยะ/พิกัด: ${DIN || '…'} — Enter = วาง · Backspace = ลบ · Esc = ยกเลิกที่พิมพ์ (ตัวอย่าง 4.5 = ยาว 4.50 ม. ตามทิศเมาส์ · 3,2 = พิกัด · @0,1.5 = ระยะจากจุดล่าสุด)`; preview(LASTQ); };
+  if (/^[0-9.,@-]$/.test(e.key)) { DIN += e.key; stop(); hint(); return; }
+  if (!DIN) return;
+  if (e.key === 'Backspace') { DIN = DIN.slice(0, -1); stop(); hint(); return; }
+  if (e.key === 'Escape') { DIN = ''; stop(); dmsg.textContent = dtext(LASTQ); preview(LASTQ); return; }
+  if (e.key !== 'Enter') return;
+  stop(); const t = DIN; DIN = ''; const a = dpts[0]; let q = null, err = '';
+  if (t.includes(',')) { const rel = t.startsWith('@'), [u, v] = t.replace('@', '').split(',').map(Number);
+    if (!isFinite(u) || !isFinite(v)) err = 'รูปแบบพิกัดไม่ถูกต้อง'; else if (rel && !a) err = 'ยังไม่มีจุดล่าสุด — คลิกจุดแรกก่อน หรือพิมพ์พิกัด x,y'; else q = rel ? {x:a.x + u, y:a.y + v} : {x:u, y:v}; }
+  else { const L = Number(t);
+    if (!isFinite(L) || !(L > 0)) err = 'ใส่ระยะเป็นตัวเลขมากกว่า 0'; else if (!a) err = 'คลิกจุดแรกก่อน แล้วพิมพ์ความยาว';
+    else { const dx = (LASTQ ? LASTQ.x : a.x + 1) - a.x, dy = (LASTQ ? LASTQ.y : a.y) - a.y;
+      if (DRAW === 'roof') { const d = Math.hypot(dx, dy) || 1; q = {x:a.x + dx / d * L, y:a.y + dy / d * L}; }
+      else if (Math.abs(dx) >= Math.abs(dy)) q = {x:a.x + (dx < 0 ? -L : L), y:a.y}; else q = {x:a.x, y:a.y + (dy < 0 ? -L : L)}; } }
+  if (q && DRAW === 'beam' && a && Math.abs(q.x - a.x) > 1e-6 && Math.abs(q.y - a.y) > 1e-6) { err = 'คานต้องอยู่แนว X หรือ Y (ใช้ @dx,0 หรือ @0,dy)'; q = null; }
+  if (!q) { dmsg.textContent = '✗ ' + err; return; }
+  q = {x:+q.x.toFixed(3), y:+q.y.toFixed(3), s:true}; drawClick(q); }, true);
+window.addEventListener('keydown', e => { if (e.key === 'Escape' && DRAW) { if (dpts.length && DRAW !== 'col') { dpts = []; DCHAIN = null; preview(null); dmsg.textContent = dtext(null); } else setDraw(DRAW); } });
 
 // ================= MIDAS-like shell: ribbon, tree menu, properties tabs, message window, status bar, shortcuts =================
 {
@@ -6535,8 +6622,8 @@ function rfSnapLine(p, tol) { let b = null; for (const L of rfBeams()) { const p
 function rfDrawPoint() {
   const pl = new THREE.Plane(new THREE.Vector3(0, 1, 0), -ZSEAT); if (!ray.ray.intersectPlane(pl, hitP)) return null;
   const p = {x:hitP.x, y:hitP.z}, R = window.__rfLast && window.__rfLast();
-  let q = null;
-  for (const m of (R && R.members) || []) for (const e of [m.a, m.b]) { const d = Math.hypot(e[0] - p.x, e[1] - p.y); if (d < 0.12 && (!q || d < q.d)) q = {x:+e[0].toFixed(3), y:+e[1].toFixed(3), s:true, d}; }   // ends of roof members
+  let q = null; nodeRefresh(); NODE_HOV = nodeSnap(ZSEAT); if (NODE_HOV) q = {x:NODE_HOV.x, y:NODE_HOV.y, s:true};
+  if (!q) for (const m of (R && R.members) || []) for (const e of [m.a, m.b]) { const d = Math.hypot(e[0] - p.x, e[1] - p.y); if (d < 0.12 && (!q || d < q.d)) q = {x:+e[0].toFixed(3), y:+e[1].toFixed(3), s:true, d}; }   // ends of roof members
   if (!q) { const X = [...Object.values(M.metadata.grids.X)], Y = [...Object.values(M.metadata.grids.Y)];                               // grid, columns, roof beams only (no floor slab edges)
     for (const c of EB.columns) { X.push(c.x); Y.push(c.y); } for (const L of rfBeams()) { (L.orient === 'x' ? Y : X).push(L.fixed); (L.orient === 'x' ? X : Y).push(L.a, L.b); }
     const sx = snap1(p.x, X), sy = snap1(p.y, Y); q = {x:sx.v, y:sy.v, s:sx.s && sy.s}; }
@@ -7121,6 +7208,31 @@ function xfCopyOne(it, ox, oy, dz) {
   const da = L.orient === 'x' ? ox : oy, df = L.orient === 'x' ? oy : ox, st = L.mat === 'steel', e0 = beamEls.find(e => lineOf(e.id) === L.id);
   const spec = st ? ((ST.rbmat[L.id] || {}).spec || (e0 && DEF[e0.id].spec) || QA_STEEL[2][1]) : null;
   return addBeamQ({level:lv, orient:L.orient, fixed:L.fixed + df, a:L.a + da, b:L.b + da, z:lv === 'mid' ? z : undefined, mat:st ? 'steel' : 'rc', mark:st ? (rbMarks[0] || 'RB1') : L.marks[0], spec}); }
+// ===== Member Assignment (as MIDAS): collinear beam pieces → one continuous member. Beams added on this page are joined at once ; beams from the
+// drawing become plan op {op:'merge', id, ids, a, b} (planops.py at ⚡ Run: the kept line spans a..b, its supports are found again — columns along it and
+// beams under its ends — and the beams that end on it rest on it, so a main beam with beams framing into it is one member, not pieces resting on them)
+function mergeSel() {
+  const ids = [...new Set(curSel().map(m => m.userData).filter(u => u && u.kind === 'beam' && u.e).map(u => lineOf(u.e.id)))].filter(id => LINESJ[id] && !isDelL(id));
+  const say = (t, k) => { logMsg(t, k || 'e'); dmsg.textContent = t; };
+  if (ids.length < 2) return say('รวมคาน: เลือกคานในแนวเดียวกันอย่างน้อย 2 ชิ้น (Ctrl/Shift + คลิก หรือลากกรอบ) แล้วกด “รวมคาน” หรือ J');
+  const Ls = ids.map(id => LINESJ[id]).sort((p_, q_) => p_.a - q_.a), L0 = Ls[0];
+  if (Ls.some(L => L.orient !== L0.orient || L.level !== L0.level || Math.abs(L.fixed - L0.fixed) > 0.02 || Math.abs(lzOf(L) - lzOf(L0)) > 0.02)) return say('✗ รวมได้เฉพาะคานแนวเดียวกัน (แนวและระดับเดียวกัน)');
+  if (Ls.some(L => L.mat === 'steel')) return say('✗ คานเหล็กรูปพรรณ: รวมไม่ได้ — ใช้กับคาน ค.ส.ล.');
+  for (let i = 1; i < Ls.length; i++) { const g = Ls[i].a - Math.max(...Ls.slice(0, i).map(L => L.b)); if (g > 0.05) return say(`✗ คาน ${Ls[i - 1].id} กับ ${Ls[i].id} ไม่ต่อกัน (ห่าง ${g.toFixed(2)} ม.) — วาดคานเติมช่องว่างก่อน หรือเลือกเฉพาะชิ้นที่ต่อกัน`); }
+  const A = Math.min(...Ls.map(L => L.a)), B = Math.max(...Ls.map(L => L.b)), added = Ls.filter(L => ST.add.beams.some(b => b.id === L.id)), drawn = Ls.filter(L => !added.includes(L));
+  const keep = added.map(L => JSON.parse(JSON.stringify(ST.add.beams.find(b => b.id === L.id))));
+  const users = EB.lines.filter(O => !ids.includes(O.id) && O.sups.some(v => added.some(L => L.id === v[0]))).map(O => O.id);
+  if (users.length && !drawn.length) return say(`✗ คาน ${users.join(', ')} วางอยู่บนชิ้นที่จะรวม — รวมคานที่วาดในหน้านี้ได้เมื่อไม่มีคานอื่นวางอยู่ (หรือ ⚡ Run ก่อนแล้วรวมอีกครั้ง)`);
+  for (const k_ of keep) removeBeam(k_.id, true);
+  if (!drawn.length) {                                        // all drawn on this page: one new beam a..b at once
+    const r = addBeamQ({level:L0.level, z:L0.level === 'mid' ? lzOf(L0) : undefined, orient:L0.orient, fixed:L0.fixed, a:A, b:B, mat:'rc', mark:keep[0].mark});
+    if (!r.ok) { for (const k_ of keep) addBeamQ({level:k_.level, z:k_.z, orient:k_.orient, fixed:k_.fixed, a:k_.a, b:k_.b, mat:'rc', mark:k_.mark}); return say('✗ รวมไม่ได้: ' + r.msg); }
+    mselClear(); doUpdate(); return say(`✓ รวม ${ids.join(' + ')} เป็นคาน ${r.id} ชิ้นเดียว ยาว ${(B - A).toFixed(2)} ม. — ${r.msg}`, 'ok'); }
+  planPush({op:'merge', id:drawn[0].id, ids:drawn.map(L => L.id), a:+A.toFixed(3), b:+B.toFixed(3)});
+  mselClear();
+  return say(`✓ กำหนดรวม ${ids.join(' + ')} เป็นคาน ${drawn[0].id} ชิ้นเดียว ${A.toFixed(2)}–${B.toFixed(2)} ม. (แถบสีส้ม) — มีผลเมื่อกด ⚡ Run ; คานที่มาฝากกลางช่วงจะวางบนคานนี้`, 'ok'); }
+document.getElementById('qaMerge').onclick = mergeSel;
+window.__merge = ids => { MSEL = ids.flatMap(id => beamEls.filter(e => lineOf(e.id) === id).map(e => beamMesh[e.id]).filter(Boolean)); mergeSel(); return dmsg.textContent; };      // test hook
 function xfOpen(mode) {
   const {items, skip} = xfItems(curSel()); if (!items.length) { logMsg(`${mode === 'move' ? 'ย้าย' : 'คัดลอก'}: เลือกเสา คาน หรือพื้นก่อน (คลิก, Ctrl/Shift + คลิก หรือ ลากกรอบเลือก)${skip.length ? ' — ข้าม: ' + skip.join(', ') : ''}`, 'e'); return; }
   const ref = items[0].ref, mv = mode === 'move', hasB = items.some(i => i.kind === 'beam'), nm = items.length === 1 ? items[0].nm : `${items.length} รายการ`;
@@ -7155,13 +7267,13 @@ function ctxClose() { ctxM.hidden = true; }
 function ctxOpen(x, y) {
   const L = curSel(), n = L.length, one = n === 1 ? (mselKey(L[0].userData) || '').slice(2) || L[0].userData.id || '' : '';
   const it = (a, t, k, cls) => `<button type="button" role="menuitem" data-a="${a}"${cls ? ` class="${cls}"` : ''}>${t}${k ? `<kbd>${k}</kbd>` : ''}</button>`;
-  ctxM.innerHTML = (n ? `<div class="h">${n === 1 ? esc(one) : `เลือกไว้ ${n} ชิ้นส่วน`}</div>` + it('edit', n > 1 ? 'แก้ไขพร้อมกัน…' : 'แก้หน้าตัด / คุณสมบัติ…', 'E') + it('hide', 'ซ่อน (Hide)', 'H') + it('move', 'ย้าย (Move)…', 'M') + it('copy', 'คัดลอก (Copy)…', 'C') + '<hr>' + it('del', 'ลบ…', 'Del', 'danger') + it('clr', 'ยกเลิกการเลือก', 'Esc') : '<div class="h">ไม่มีชิ้นส่วนที่เลือก</div>')
+  ctxM.innerHTML = (n ? `<div class="h">${n === 1 ? esc(one) : `เลือกไว้ ${n} ชิ้นส่วน`}</div>` + it('edit', n > 1 ? 'แก้ไขพร้อมกัน…' : 'แก้หน้าตัด / คุณสมบัติ…', 'E') + (n > 1 ? it('merge', 'รวมคานเป็นชิ้นเดียว (Member Assignment)', 'J') : '') + it('hide', 'ซ่อน (Hide)', 'H') + it('move', 'ย้าย (Move)…', 'M') + it('copy', 'คัดลอก (Copy)…', 'C') + '<hr>' + it('del', 'ลบ…', 'Del', 'danger') + it('clr', 'ยกเลิกการเลือก', 'Esc') : '<div class="h">ไม่มีชิ้นส่วนที่เลือก</div>')
     + (HIDDEN.length ? '<hr>' + it('unhide', `แสดงที่ซ่อนทั้งหมด (${HIDDEN.length})`, 'Shift+H') : '') + (n ? '' : it('box', 'ลากกรอบเลือก…', ''));
   ctxM.hidden = false; const w = ctxM.offsetWidth, h = ctxM.offsetHeight; ctxM.style.left = Math.min(x, innerWidth - w - 4) + 'px'; ctxM.style.top = Math.min(y, innerHeight - h - 4) + 'px';
   const b0 = ctxM.querySelector('button'); if (b0) b0.focus(); }
 function ctxDo(a) { ctxClose();
   if (a === 'edit') { const L = curSel(); if (L.length > 1) { MSEL = L; mselInfo(); rightTab('info'); } else if (L.length) { const u = L[0].userData; rightTab('info'); show(u); if (canDR(u)) openDR(u); } return; }
-  if (a === 'hide') hideSel(); else if (a === 'unhide') unhideAll(); else if (a === 'move') xfOpen('move'); else if (a === 'copy') xfOpen('copy'); else if (a === 'box') boxSelect();
+  if (a === 'hide') hideSel(); else if (a === 'unhide') unhideAll(); else if (a === 'move') xfOpen('move'); else if (a === 'copy') xfOpen('copy'); else if (a === 'merge') mergeSel(); else if (a === 'box') boxSelect();
   else if (a === 'clr') { mselClear(); if (sel) { sel.material.color.setHex(sel.userData.base); sel = null; } info.innerHTML = '<p class="hint">เลือกชิ้นส่วนในโมเดลเพื่อดูรายละเอียด</p>'; }
   else if (a === 'del') { if (MSEL.length) mselInfo(); else if (sel) delSel(); } }
 ctxM.addEventListener('click', ev => { const b = ev.target.closest('button[data-a]'); if (b) ctxDo(b.dataset.a); });
@@ -7177,7 +7289,7 @@ renderer.domElement.addEventListener('contextmenu', e => { e.preventDefault();
   if (hit && !curSel().includes(hit.object)) { mselClear(); selectMeshMain(hit.object); }
   ctxOpen(e.clientX, e.clientY); });
 window.addEventListener('keydown', e => { if (/INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '') || e.ctrlKey || e.metaKey || e.altKey || !qaD.hidden) return;
-  const k = e.key.toLowerCase(); if (k === 'h' && e.shiftKey) { if (HIDDEN.length) unhideAll(); } else if (k === 'h' && curSel().length) hideSel(); else if (k === 'm' && curSel().length && !DRAW) xfOpen('move'); else if (k === 'c' && curSel().length && !DRAW) xfOpen('copy'); else if (k === 'e' && curSel().length && !DRAW) ctxDo('edit'); });
+  const k = e.key.toLowerCase(); if (k === 'h' && e.shiftKey) { if (HIDDEN.length) unhideAll(); } else if (k === 'h' && curSel().length) hideSel(); else if (k === 'm' && curSel().length && !DRAW) xfOpen('move'); else if (k === 'c' && curSel().length && !DRAW) xfOpen('copy'); else if (k === 'j' && curSel().length && !DRAW) mergeSel(); else if (k === 'e' && curSel().length && !DRAW) ctxDo('edit'); });
 // ===== curved beams (คานโค้ง) — same geometry + grillage solver as curvebeam.py ; draw: point 1 → point 2 → x (rise from the chord to the arc middle) → slab? =====
 const CB_N = 36;
 function curveGeomJ(p1, p2, x, side, n) { n = n || CB_N; const [x1, y1] = p1, [x2, y2] = p2, dx = x2 - x1, dy = y2 - y1, c = Math.hypot(dx, dy);
@@ -7534,7 +7646,7 @@ function dboRender() {
       ${DBO.mark === '+' ? `<span class="dbr"><label>ชื่อ <input id="dbNm" value="${esc(DBO.nm)}" placeholder="${roof ? 'RB2' : 'B7'}" size="5"></label><label>b <input id="dbB" type="number" min="10" max="60" step="5" value="${DBO.b}"></label><label>h <input id="dbH" type="number" min="20" max="100" step="5" value="${DBO.h}"></label>ซม.</span>` : ''}`
     : `<label>ชนิดเหล็ก <select id="dbSty">${Object.entries(STTY).map(([k, v]) => o(k, v, DBO.sty === k)).join('')}</select></label>
        <label>หน้าตัด <select id="dbSt">${STPRE[DBO.sty].map(v => { const sp_ = Object.assign({type:DBO.sty}, stlFromPreset(DBO.sty, v)); return o(v, `${secNameJ(sp_)}  ${secPropsJ(sp_).w.toFixed(1)} กก./ม.`, DBO.ssz === v); }).join('')}</select></label>`}
-    <span class="hint">${DBO.mat === 'steel' ? 'เหล็กรูปพรรณ: ที่หัวเสา = วางบนหัวเสา ; ระดับอื่น = ยึดข้างเสา หลังคานที่ระดับคาน (ตรวจตามมาตรฐานเหล็กใน ตั้งค่าการออกแบบ) · ' : ''}${roof || dLv.value === 'floor' ? '' : 'ชี้ที่ตัวเสาตรงระดับที่ต้องการแล้วคลิก (ใกล้ปลายเสา = หัวเสา) · '}คลิกจุดเริ่ม → จุดปลาย (ตามแนว X หรือ Y) · วาดได้ทุกที่ ; มีจุดรองรับจุดเดียว = คานยื่น (≤ 3.00 ม.)</span>`;
+    <span class="hint">${DBO.mat === 'steel' ? 'เหล็กรูปพรรณ: ที่หัวเสา = วางบนหัวเสา ; ระดับอื่น = ยึดข้างเสา หลังคานที่ระดับคาน (ตรวจตามมาตรฐานเหล็กใน ตั้งค่าการออกแบบ) · ' : ''}${roof || dLv.value === 'floor' ? '' : 'ชี้ที่ตัวเสาตรงระดับที่ต้องการแล้วคลิก (ใกล้ปลายเสา = หัวเสา) · '}คลิกจุดเริ่ม → จุดปลาย (ตามแนว X หรือ Y) · วาดได้ทุกที่ ; มีจุดรองรับจุดเดียว = คานยื่น ; พิมพ์ระยะได้ (เช่น 4.5 ↵) ; คานต่อแนวเดียวกัน = ชิ้นเดียว</span>`;
   const bind = (id, f) => { const e = document.getElementById(id); if (!e) return; if (e.tagName === 'SELECT') e.onchange = () => { f(e.value); dboRender(); }; else e.oninput = () => f(e.value); };
   bind('dbMat', v => DBO.mat = v); bind('dbMk', v => DBO.mark = v); bind('dbNm', v => DBO.nm = v); bind('dbB', v => DBO.b = +v); bind('dbH', v => DBO.h = +v); bind('dbSty', v => { DBO.sty = v; const L_ = STPRE[v]; DBO.ssz = L_[Math.min(L_.length - 1, Math.floor(L_.length / 3))]; }); bind('dbSt', v => DBO.ssz = v);
 }
@@ -7542,14 +7654,21 @@ dLv.addEventListener('change', () => { if (!dbo.hidden) dboRender(); });
 const dboSpec = () => ({mat:DBO.mat, mark:DBO.mark, nm:DBO.nm, bcm:DBO.b, hcm:DBO.h, spec:Object.assign({type:DBO.sty}, stlFromPreset(DBO.sty, STPRE[DBO.sty].includes(DBO.ssz) ? DBO.ssz : STPRE[DBO.sty][0]))});
 // add one beam line ; f = {level, orient, fixed, a, b, mat rc|steel, mark (existing | '+'), nm, bcm, hcm, spec} -> {ok, id, msg}
 function addBeamQ(f) {
-  if (!(f.b - f.a >= 0.5)) return {msg:'ความยาวคานต้องไม่น้อยกว่า 0.50 ม.'};
+  if (!(f.b - f.a >= 0.05)) return {msg:'ความยาวคานต้องไม่น้อยกว่า 0.05 ม.'};
   if (f.level === 'mid' && !(f.z > ZFLR + 0.1)) return {msg:`ระดับคานต้องสูงกว่าคานคอดิน (+${ZFLR.toFixed(2)})`};
   const dup = EB.lines.find(L => !isDelL(L.id) && L.level === f.level && L.orient === f.orient && Math.abs(L.fixed - f.fixed) < 0.02 && Math.min(L.b, f.b) - Math.max(L.a, f.a) > 0.10 && (f.level !== 'mid' || Math.abs((L.z !== undefined ? L.z : L.z_top) - f.z) < 0.02));
-  if (dup) return {msg:`ซ้อนกับคาน ${dup.id} ที่มีอยู่แล้ว — คลิกคานนั้นเพื่อแก้หน้าตัด/วัสดุแทน`};
-  const s = findSups(f.level, f.orient, f.fixed, f.a, f.b, null, f.z);
+  if (dup) {                                                 // drawn over part of an existing beam: only the parts not yet covered are added
+    const cov = EB.lines.filter(L => !isDelL(L.id) && L.level === f.level && L.orient === f.orient && Math.abs(L.fixed - f.fixed) < 0.02 && (f.level !== 'mid' || Math.abs((L.z !== undefined ? L.z : L.z_top) - f.z) < 0.02)).map(L => [L.a, L.b]).sort((u, v) => u[0] - v[0]);
+    let parts = [[f.a, f.b]]; for (const [c0, c1] of cov) parts = parts.flatMap(([u, v]) => [[u, Math.min(v, c0)], [Math.max(u, c1), v]]).filter(([u, v]) => v - u >= 0.05);
+    if (!parts.length) return {msg:`มีคาน ${dup.id} อยู่แล้วตลอดแนวที่วาด — คลิกคานนั้นเพื่อแก้หน้าตัด/วัสดุแทน`};
+    const rs = parts.map(([u, v]) => addBeamQ(Object.assign({}, f, {a:u, b:v}))), ok = rs.filter(r => r.ok);
+    return ok.length ? {ok:true, id:ok[ok.length - 1].id, msg:`ต่อจากคาน ${dup.id} (ส่วนที่ซ้อนไม่วาดซ้ำ): ` + rs.map(r => r.msg).join(' ; ')} : rs[0]; }
+  let s = findSups(f.level, f.orient, f.fixed, f.a, f.b, null, f.z);
   if (!s.length) return {msg:'ไม่พบเสาหรือคานรองรับบนแนวที่วาด — ต้องมีจุดรองรับอย่างน้อย 1 จุด (คานยื่นจากเสา/คาน)'};
+  const carry = s.filter(v => v[2] === 'คาน' && v[1] > f.a + 0.02 && v[1] < f.b - 0.02 && (() => { const O = LINESJ[v[0]]; return O && (Math.abs(O.a - f.fixed) < 0.02 || Math.abs(O.b - f.fixed) < 0.02); })());
+  if (carry.length && carry.length < s.length) s = s.filter(v => !carry.includes(v)); else carry.length = 0;              // beams that end on the new one rest on it (main beam = one member)
   const sups = s.map(v => [v[0], v[1]]), ov1 = s[0][1] - f.a, ov2 = f.b - s[s.length - 1][1];
-  if (Math.max(ov1, ov2) > 3.0 + 1e-6) return {msg:`ส่วนยื่น ${Math.max(ov1, ov2).toFixed(2)} ม. เกิน 3.00 ม. — เพิ่มจุดรองรับหรือลดความยาว`};
+  const ovW = Math.max(ov1, ov2) > 3.0 + 1e-6 ? ` · ส่วนยื่น ${Math.max(ov1, ov2).toFixed(2)} ม. — ตรวจผลออกแบบคานยื่น` : '';
   let rel = null;
   if (s.length === 1) {                                     // one support: cantilever fixed at the root (tip = "FREE")
     if (ov1 >= 0.05) sups.unshift(['FREE', +(+f.a).toFixed(3)]); if (ov2 >= 0.05) sups.push(['FREE', +(+f.b).toFixed(3)]);
@@ -7577,8 +7696,13 @@ function addBeamQ(f) {
   if (f.mat === 'steel') setRoofBeamMat([id], f.spec); else doUpdate();
   if (split.length) { try { buildTransfer(); } catch (er) {} }
   try { renderAdd(); } catch (er) {}
+  for (const v of carry) {                                  // a beam added earlier whose free tip lies on the new beam now rests on it
+    const O = LINESJ[v[0]], r0 = ST.add.beams.find(b => b.id === v[0]); if (!O || !r0) continue;
+    const e_ = Math.abs(O.a - f.fixed) < 0.02 ? O.a : O.b, sp_ = (O.sups || []).find(z => Math.abs(z[1] - e_) < 0.02); if (sp_ && sp_[0] !== 'FREE') continue;
+    const k_ = JSON.parse(JSON.stringify(r0)); if (removeBeam(k_.id, true) !== true) continue;
+    addBeamQ({level:k_.level, z:k_.z, orient:k_.orient, fixed:k_.fixed, a:k_.a, b:k_.b, mat:'rc', mark:k_.mark}); }
   const supT = sups.map(v => v[0] === 'FREE' ? 'ปลายอิสระ' : v[0]).join(', ');
-  return {ok:true, id, msg:`เพิ่มคาน ${id}${f.level === 'mid' ? ' ระดับ +' + (+f.z).toFixed(2) : ''} ${f.mat === 'steel' ? secNameJ(f.spec) : mark} ยาว ${(rec.b - rec.a).toFixed(2)} ม. บน ${supT}${rel ? ' (คานยื่น ยึดแน่นที่โคน)' : ''}${split.length ? ' · แยกพื้น ' + split.join(', ') + ' ให้ถ่ายน้ำหนักลงคานใหม่' : ''}`};
+  return {ok:true, id, msg:`เพิ่มคาน ${id}${f.level === 'mid' ? ' ระดับ +' + (+f.z).toFixed(2) : ''} ${f.mat === 'steel' ? secNameJ(f.spec) : mark} ยาว ${(rec.b - rec.a).toFixed(2)} ม. บน ${supT}${rel ? ' (คานยื่น ยึดแน่นที่โคน)' : ''}${split.length ? ' · แยกพื้น ' + split.join(', ') + ' ให้ถ่ายน้ำหนักลงคานใหม่' : ''}` + ovW};
 }
 // a ground beam drawn right across a slab splits it in two (same type, direction and loads) so the slab load reaches the new beam at once
 function splitSlabsBy(b) {
@@ -8242,10 +8366,10 @@ function askBox(title, fields, okText) {
     if (tool === 'fill') { const c = cellAt(raw); if (!c) { say('✗ ไม่พบคานล้อมรอบทั้ง 4 ด้าน — วาดคานให้ครบก่อน หรือใช้ “เพิ่มพื้น”'); return; } say(addSlab(...c)); render(); return; }
     if (!pts.length) { pts = [q]; render(); return; }
     const a = pts[0];
-    if (tool === 'beam' && SKM) { if (Math.hypot(q.x - a.x, q.y - a.y) < 0.3) return; const ox = Math.abs(q.y - a.y) < 1e-6, m = {o:ox ? 'x' : 'y', f:+(ox ? a.y : a.x).toFixed(3), a:+(ox ? Math.min(a.x, q.x) : Math.min(a.y, q.y)).toFixed(3), b:+(ox ? Math.max(a.x, q.x) : Math.max(a.y, q.y)).toFixed(3)};
+    if (tool === 'beam' && SKM) { if (Math.hypot(q.x - a.x, q.y - a.y) < 0.05) return; const ox = Math.abs(q.y - a.y) < 1e-6, m = {o:ox ? 'x' : 'y', f:+(ox ? a.y : a.x).toFixed(3), a:+(ox ? Math.min(a.x, q.x) : Math.min(a.y, q.y)).toFixed(3), b:+(ox ? Math.max(a.x, q.x) : Math.max(a.y, q.y)).toFixed(3)};
       if (SK.beams.some(z => z.o === m.o && Math.abs(z.f - m.f) < 0.02 && Math.min(z.b, m.b) - Math.max(z.a, m.a) > 0.1)) { say('✗ ซ้อนกับคานที่มีอยู่'); return; }
       SK.hist.push(JSON.stringify([SK.cols, SK.beams, SK.slabs])); SK.beams.push(m); pts = [q]; say(`✓ คาน B${SK.beams.length} ยาว ${(m.b - m.a).toFixed(2)} ม. · คลิกต่อ หรือ Esc`); render(); return; }
-    if (tool === 'beam') { if (Math.hypot(q.x - a.x, q.y - a.y) < 0.3) return; const ox = Math.abs(q.y - a.y) < 1e-6;
+    if (tool === 'beam') { if (Math.hypot(q.x - a.x, q.y - a.y) < 0.05) return; const ox = Math.abs(q.y - a.y) < 1e-6;
       const mk = (floorLines()[0] || {marks:['B5']}).marks[0];
       const r = addBeamQ({level:'floor', orient:ox ? 'x' : 'y', fixed:ox ? a.y : a.x, a:ox ? Math.min(a.x, q.x) : Math.min(a.y, q.y), b:ox ? Math.max(a.x, q.x) : Math.max(a.y, q.y), mat:'rc', mark:mk});
       try { syncSpans(); } catch (er) {} pts = r.ok ? [q] : [a]; say((r.ok ? '✓ ' : '✗ ') + r.msg + (r.ok ? ' · คลิกต่อเพื่อวางคานถัดไป หรือ Esc' : '')); render(); return; }
@@ -8446,7 +8570,7 @@ function askBox(title, fields, okText) {
     if (tool === 'slab' || tool === 'core') { pts = []; const x0 = Math.min(a.x, q.x), x1 = Math.max(a.x, q.x), y0 = Math.min(a.y, q.y), y1 = Math.max(a.y, q.y); if (x1 - x0 < 0.3 || y1 - y0 < 0.3) { say('✗ กว้างอย่างน้อย 0.30 ม.'); render(); return; }
       if (tool === 'slab') { lvSlab(x0, x1, y0, y1); return; }
       const id = swAddCore({cx:+((x0 + x1) / 2).toFixed(3), cy:+((y0 + y1) / 2).toFixed(3), Lx:+(x1 - x0).toFixed(3), Ly:+(y1 - y0).toFixed(3), t:+$p('plSwT').value, door:$p('plSwD').value, door_w:$p('plSwD').value ? 1.0 : 0}); say(`✓ แกนลิฟต์ ${id} ช่องใน ${(x1 - x0).toFixed(2)} × ${(y1 - y0).toFixed(2)} ม. (สูงตลอดอาคาร)`); render(); return; }
-    if (Math.hypot(q.x - a.x, q.y - a.y) < 0.3) return;
+    if (Math.hypot(q.x - a.x, q.y - a.y) < 0.05) return;
     const ox = Math.abs(q.y - a.y) < 1e-6, f = ox ? a.y : a.x, lo = ox ? Math.min(a.x, q.x) : Math.min(a.y, q.y), hi = ox ? Math.max(a.x, q.x) : Math.max(a.y, q.y);
     if (tool === 'swall') { const id = swAddWall([a.x, a.y], [q.x, q.y], +$p('plSwT').value); pts = []; say(`✓ ผนังรับแรงเฉือน ${id} ยาว ${(hi - lo).toFixed(2)} ม. (สูงตลอดอาคาร)`); render(); return; }
     if (tool === 'wall') { const L = lvLines().filter(L => L.o === (ox ? 'x' : 'y') && Math.abs(L.f - f) <= 0.15 && Math.min(L.b, hi) - Math.max(L.a, lo) >= 0.3).sort((u, v) => Math.abs(u.f - f) - Math.abs(v.f - f))[0];

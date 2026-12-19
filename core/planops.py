@@ -11,6 +11,9 @@ by removing them, and an op may refer to members added by an earlier op).
   {"op": "beam-", "id"}                          beam line removed (lines resting on it lose that support)
   {"op": "slab+", "id", "lev", "x", "y", "kind"} / {"op": "slab-", "id"}
   {"op": "wall+", "line", "a", "b", "t"} / {"op": "wall-", "line", "a", "b"}     masonry wall on a beam line (height from the storey, engine WALL_H)
+  {"op": "merge", "id", "ids", "a", "b"}       Member Assignment: collinear beam lines → one continuous line (id kept) spanning a..b ; its supports are
+                                                 found again (columns on it, perpendicular beams under its ends) and beams ending on it rest on it ;
+                                                 references to the merged ids (supports, walls) move to the kept line
   {"op": "mv", "kind": "col"|"beam"|"slab", "id", "dx", "dy"}   member moved in plan (3D page ย้าย): a column takes its supports with it (beams along
                                                  the move stretch / shorten to it, beams it leaves lose it) ; a beam line shifts (beams framing into it
                                                  stretch to its new position, its own supports are found again) ; a slab shifts
@@ -225,6 +228,8 @@ def apply(P, plan, walls=None):
                     if len(S) != n0: log.append("ลบพื้น %s" % o["id"])
             elif t == "mv":
                 log.append(_move(P, o, lev_of))
+            elif t == "merge":
+                log.append(_merge(P, o, lev_of))
             elif t == "wall+":
                 _walls_materialize(P); P.setdefault("walls", []).append([o["line"], float(o["a"]), float(o["b"]), "auto", str(o.get("t") or 10), "ผนังหนา %s ซม. (แปลน 2 มิติ)" % (o.get("t") or 10)])
                 log.append("เพิ่มผนัง %s ซม. บนคาน %s ช่วง %.2f–%.2f" % (o.get("t") or 10, o["line"], o["a"], o["b"]))
@@ -240,6 +245,44 @@ def apply(P, plan, walls=None):
     _drop_weak(P, log, walls)
     if plan and plan.get("ops"): _snap_slab_edges(P, log)
     return log
+
+
+def _merge(P, o, lev_of):
+    keep = o["id"]; k = lev_of.get(keep, 1); L = _lines(P, k)
+    ls = [l for l in L if l["id"] in (o.get("ids") or [keep])]
+    kl = next((l for l in ls if l["id"] == keep), None)
+    if kl is None or len(ls) < 1: raise ValueError("ไม่พบคาน %s" % keep)
+    if any(l["orient"] != kl["orient"] or abs(l["fixed"] - kl["fixed"]) > TOL for l in ls): raise ValueError("คานไม่อยู่แนวเดียวกัน")
+    gone = [l["id"] for l in ls if l["id"] != keep]
+    marks = [m for l in sorted(ls, key=lambda q: q["a"]) for m in (l.get("marks") or [])]
+    A = round(min([float(o.get("a", kl["a"]))] + [l["a"] for l in ls]), 3); B = round(max([float(o.get("b", kl["b"]))] + [l["b"] for l in ls]), 3)
+    tmp = dict(kl, a=A, b=B); _resup(P, tmp, k)        # checked before anything changes
+    if not tmp["sups"]: raise ValueError("คานที่รวม %s ไม่มีเสาหรือคานรองรับ" % keep)
+    kl["a"], kl["b"] = A, B
+    for l in ls:
+        if l["id"] != keep: L.remove(l)
+    for g in gone:
+        if g in _order(P, k): _order(P, k).remove(g)
+    for m in L:                                     # references to the merged pieces → the kept line ; pieces resting on each other: gone
+        if m is kl: continue
+        m["sups"] = [[keep if s_[0] in gone else s_[0], s_[1]] for s_ in m["sups"]]
+    P["walls"] = [[keep] + list(w[1:]) if w[0] in gone else w for w in (P.get("walls") or [])]
+    _resup(P, kl, k)                                # columns on it + beams under its ends only: an interior crossing beam does not hold it up
+    if kl["sups"][0][1] > kl["a"] + TOL: kl["sups"].insert(0, ["FREE", kl["a"]])          # an end past the last support: cantilever tip
+    if kl["sups"][-1][1] < kl["b"] - TOL: kl["sups"].append(["FREE", kl["b"]])
+    if marks: kl["marks"] = marks
+    kl["rel"] = {"pin": [], "free": [i for i, s_ in enumerate(kl["sups"]) if s_[0] == "FREE"]}
+    _fix_marks(kl)
+    for m in L:                                     # beams whose end lies on the member rest on it (a beam framing in at mid-span)
+        if m is kl or m["orient"] == kl["orient"]: continue
+        for e in (m["a"], m["b"]):
+            x, y = (e, m["fixed"]) if m["orient"] == "x" else (m["fixed"], e)
+            if _on(kl, x, y) is None: continue
+            near = [s_ for s_ in m["sups"] if abs(s_[1] - e) <= TOL]
+            if near and near[0][0] not in ("FREE",): continue
+            m["sups"] = sorted([s_ for s_ in m["sups"] if abs(s_[1] - e) > TOL] + [[keep, round(e, 3)]], key=lambda s_: s_[1]); _fix_marks(m)
+            if m.get("rel") and m["rel"].get("free"): m["rel"]["free"] = [i for i, s_ in enumerate(m["sups"]) if s_[0] == "FREE"]
+    return "รวมคาน %s เป็นชิ้นเดียว %s ยาว %.2f ม. (รองรับ %s)" % (" + ".join([keep] + gone), keep, kl["b"] - kl["a"], ", ".join(s_[0] for s_ in kl["sups"]))
 
 
 def _move(P, o, lev_of):
