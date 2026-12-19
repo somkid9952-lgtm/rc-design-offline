@@ -9,6 +9,13 @@ import os, sys, shutil, pathlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WIN = os.name == "nt"
+if WIN:                                       # tools started from the windowless program (pythonw.exe) open no console window
+    import subprocess as _sp
+    _Popen_init = _sp.Popen.__init__
+    def _no_window(self, *a, **k):
+        if not k.get("creationflags"): k["creationflags"] = 0x08000000      # CREATE_NO_WINDOW
+        _Popen_init(self, *a, **k)
+    _sp.Popen.__init__ = _no_window
 
 
 def file_uri(p):

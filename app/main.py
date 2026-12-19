@@ -35,6 +35,8 @@ def _docs():
 DATA = os.environ.get("RC_DATA") or os.path.join(_docs(), "RCDesign")
 PROJ = os.path.join(DATA, "projects")
 os.makedirs(PROJ, exist_ok=True)
+if sys.stdout is None or sys.stderr is None:              # pythonw.exe (no console): messages go to Documents\RCDesign\rcdesign.log
+    _lg = open(os.path.join(DATA, "rcdesign.log"), "a", encoding="utf-8", buffering=1); sys.stdout = sys.stdout or _lg; sys.stderr = sys.stderr or _lg
 VERSION = open(os.path.join(ROOT, "VERSION")).read().strip() if os.path.exists(os.path.join(ROOT, "VERSION")) else "dev"
 JOBS = {}                     # project id -> job dict (one job at a time per project)
 LOCK = threading.Lock()
