@@ -25,6 +25,8 @@ Expand-Archive "$Work\py.zip" $py
 $pth = Get-ChildItem $py -Filter "python*._pth" | Select-Object -First 1
 (Get-Content $pth.FullName) -replace "^#\s*import site", "import site" | Set-Content $pth.FullName
 Add-Content $pth.FullName "Lib\site-packages"
+Add-Content $pth.FullName "..\core"                      # embedded Python ignores the script's own folder: the skill scripts import each other
+Add-Content $pth.FullName "..\core\pdf_import"
 Get-Url "https://bootstrap.pypa.io/get-pip.py" "$Work\get-pip.py"
 & "$py\python.exe" "$Work\get-pip.py" --no-warn-script-location
 if ($LASTEXITCODE) { throw "get-pip failed" }
