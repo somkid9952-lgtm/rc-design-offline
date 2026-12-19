@@ -27,8 +27,18 @@ jobs:
             dist/RCDesign-win64-*.zip
             dist/smoke_report.pdf
           retention-days: 30
-      - name: Release (tags v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Read version
+        id: ver
+        shell: pwsh
+        run: echo "v=$((Get-Content VERSION).Trim())" >> $env:GITHUB_OUTPUT
+      - name: Release v${{ steps.ver.outputs.v }} (download page for the portable zip)
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.v }}
+          name: RCDesign v${{ steps.ver.outputs.v }} (Windows 10/11, โฟลเดอร์พกพา)
+          target_commitish: ${{ github.sha }}
+          body: |
+            ดาวน์โหลด RCDesign-win64-v${{ steps.ver.outputs.v }}.zip → แตกไฟล์ทั้งโฟลเดอร์ → ดับเบิลคลิก RCDesign.exe (อ่าน README_TH.txt)
           files: dist/RCDesign-win64-*.zip
+          make_latest: true
