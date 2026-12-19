@@ -53,7 +53,8 @@ if (-not $NoTools) {
     $u = Get-ReleaseAsset "LibreDWG/libredwg" "win64\.zip$"; Get-Url $u "$Work\dwg.zip"; Expand-Archive "$Work\dwg.zip" "$Work\dwg"
     $exe = Get-ChildItem "$Work\dwg" -Recurse -Filter "dwg2dxf.exe" | Select-Object -First 1
     New-Item -ItemType Directory -Force "$bin\libredwg" | Out-Null; Copy-Item "$($exe.DirectoryName)\*" "$bin\libredwg" -Recurse
-    Copy-Item (Get-ChildItem "$Work\dwg" -Recurse -Filter "COPYING*" | Select-Object -First 1).FullName "$bin\libredwg\COPYING.txt" -ErrorAction SilentlyContinue
+    $lic = Get-ChildItem "$Work\dwg" -Recurse -Include "COPYING*", "LICENSE*" | Select-Object -First 1
+    if ($lic) { Copy-Item $lic.FullName "$bin\libredwg\COPYING.txt" }
   } catch { Write-Warning "LibreDWG not bundled: $_" }
   try {
     $u = Get-ReleaseAsset "oschwartz10612/poppler-windows" "^Release-.*\.zip$"; Get-Url $u "$Work\pop.zip"; Expand-Archive "$Work\pop.zip" "$Work\pop"
