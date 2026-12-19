@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""RCDesign — โปรแกรมออฟไลน์ของสกิล rc-1story-bim-cad-boq-design (Windows 10/11, โฟลเดอร์พกพา)
+"""StabiX Gen (เดิมชื่อ RCDesign) — โปรแกรมออฟไลน์ของสกิล rc-1story-bim-cad-boq-design (Windows 10/11, โฟลเดอร์พกพา)
 A small web server on 127.0.0.1 + a Microsoft Edge window in app mode (falls back to the default browser).
   /                      home: projects, new project from DWG / DXF / PDF
   /p/<id>/               the 3D model page of a project (the skill's page + shim.js: Run on this computer)
   /p/<id>/files/<name>   report PDF, BOQ, CAD zip, JSON
   /p/<id>/db/<path>      the page's small database (runs/status …) — JSON files in <project>/.db
   /p/<id>/run            ⚡ Run: merge the page's edits (runs/latest) → core/pipeline.py fast|full
-Projects live in Documents\\RCDesign\\projects (RC_DATA to change).  python main.py [--no-window] [--port N]"""
+Projects live in Documents\\StabiXGen\\projects (RC_DATA to change).  python main.py [--no-window] [--port N]"""
 import os, sys, json, re, time, shutil, threading, subprocess, socket, uuid, webbrowser, traceback, email.parser, email.policy, mimetypes
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, unquote
@@ -32,11 +32,16 @@ def _docs():
             if buf.value: return buf.value
         except Exception: pass
     return os.path.join(os.path.expanduser("~"), "Documents")
-DATA = os.environ.get("RC_DATA") or os.path.join(_docs(), "RCDesign")
+DATA = os.environ.get("RC_DATA") or os.path.join(_docs(), "StabiXGen")
+_OLD = os.path.join(_docs(), "RCDesign")                   # v0.1.0 kept projects in Documents\\RCDesign — move them over once
+if not os.environ.get("RC_DATA") and os.path.isdir(_OLD) and not os.path.exists(DATA):
+    try: os.rename(_OLD, DATA)
+    except OSError:
+        import shutil; shutil.copytree(_OLD, DATA)
 PROJ = os.path.join(DATA, "projects")
 os.makedirs(PROJ, exist_ok=True)
-if sys.stdout is None or sys.stderr is None:              # pythonw.exe (no console): messages go to Documents\RCDesign\rcdesign.log
-    _lg = open(os.path.join(DATA, "rcdesign.log"), "a", encoding="utf-8", buffering=1); sys.stdout = sys.stdout or _lg; sys.stderr = sys.stderr or _lg
+if sys.stdout is None or sys.stderr is None:              # pythonw.exe (no console): messages go to Documents\StabiXGen\stabixgen.log
+    _lg = open(os.path.join(DATA, "stabixgen.log"), "a", encoding="utf-8", buffering=1); sys.stdout = sys.stdout or _lg; sys.stderr = sys.stderr or _lg
 VERSION = open(os.path.join(ROOT, "VERSION")).read().strip() if os.path.exists(os.path.join(ROOT, "VERSION")) else "dev"
 JOBS = {}                     # project id -> job dict (one job at a time per project)
 LOCK = threading.Lock()
@@ -167,7 +172,7 @@ def model_page(pid):
     for a, b in LIBS.items(): h = h.replace(a, b)
     h = re.sub(r'<link[^>]+fonts\.(googleapis|gstatic)\.com[^>]*>', '', h)
     i = h.find("<script src=\"/lib/three.min.js\">")
-    shim = '<script src="/web/shim.js"></script>\n<title>%s — RCDesign</title>\n' % meta(pid).get("name", pid)
+    shim = '<script src="/web/shim.js"></script>\n<title>%s — StabiX Gen</title>\n<link rel="icon" href="/web/favicon.png">\n' % meta(pid).get("name", pid)
     return h[:i] + shim + h[i:] if i >= 0 else shim + h
 
 
@@ -182,7 +187,7 @@ def parse_multipart(ctype, body):
     return fields, files
 
 class H(BaseHTTPRequestHandler):
-    server_version = "RCDesign/" + VERSION
+    server_version = "StabiXGen/" + VERSION
     def log_message(self, *a): pass
 
     def _send(self, code, body=b"", ctype="application/json; charset=utf-8", extra=None):
@@ -219,6 +224,7 @@ class H(BaseHTTPRequestHandler):
         u = urlparse(self.path); p = unquote(u.path); q = parse_qs(u.query)
         if method == "GET" and p in ("/", "/index.html"): return self._file(os.path.join(WEB, "home.html"))
         if method == "GET" and p.startswith("/lib/"): return self._file(os.path.join(WEB, "lib", os.path.basename(p)))
+        if method == "GET" and p == "/favicon.ico": return self._file(os.path.join(WEB, "favicon.png"))
         if method == "GET" and p.startswith("/web/"): return self._file(os.path.join(WEB, os.path.basename(p)))
         if p == "/api/info": return self._send(200, dict(version=VERSION, data=DATA, chrome=bool(rcenv.chrome()), dwg=bool(rcenv.tool("dwg2dxf")),
                                                          ocr=bool(rcenv.tool("tesseract")), poppler=bool(rcenv.tool("pdftoppm"))))
@@ -282,7 +288,7 @@ def main():
     port = int(a[a.index("--port") + 1]) if "--port" in a else free_port()
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
     url = "http://127.0.0.1:%d/" % srv.server_address[1]
-    print("RCDesign %s — %s  (ข้อมูล: %s)" % (VERSION, url, DATA), flush=True)
+    print("StabiX Gen %s — %s  (ข้อมูล: %s)" % (VERSION, url, DATA), flush=True)
     th = threading.Thread(target=srv.serve_forever, daemon=True); th.start()
     if "--no-window" in a:
         try: th.join()

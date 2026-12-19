@@ -1,12 +1,12 @@
-# Build the portable RCDesign folder on Windows (GitHub Actions windows-latest, or a Windows PC with PowerShell 7 + Python 3.13 on PATH)
-#   dist\RCDesign\RCDesign.exe  python\ (embedded Python + packages)  app\  core\  bin\ (LibreDWG, Poppler, Tesseract)  VERSION
+# Build the portable StabiXGen folder on Windows (GitHub Actions windows-latest, or a Windows PC with PowerShell 7 + Python 3.13 on PATH)
+#   dist\StabiXGen\StabiXGen.exe  python\ (embedded Python + packages)  app\  core\  bin\ (LibreDWG, Poppler, Tesseract)  VERSION
 param([string]$PyVer = "3.13.3", [switch]$NoTools, [switch]$NoSmoke)
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
-$Dist = Join-Path $Root "dist\RCDesign"
+$Dist = Join-Path $Root "dist\StabiXGen"
 $Work = Join-Path $Root "build\work"
 $Ver = (Get-Content (Join-Path $Root "VERSION")).Trim()
-$H = @{ "User-Agent" = "rcdesign-build" }
+$H = @{ "User-Agent" = "stabixgen-build" }
 if ($env:GITHUB_TOKEN) { $H["Authorization"] = "Bearer $env:GITHUB_TOKEN" }
 Remove-Item -Recurse -Force $Dist, $Work -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $Dist, $Work | Out-Null
@@ -71,11 +71,11 @@ if (-not $NoTools) {
   } catch { Write-Warning "Tesseract not bundled (OCR off): $_" }
 }
 
-# 4) RCDesign.exe launcher
+# 4) StabiXGen.exe launcher
 python -m pip install --quiet pyinstaller
-python -m PyInstaller --onefile --noconsole --name RCDesign --distpath $Dist --workpath "$Work\pyi" --specpath "$Work" (Join-Path $Root "build\launcher.py")
+python -m PyInstaller --onefile --noconsole --name StabiXGen --icon (Join-Path $Root "build\assets\StabiXGen.ico") --distpath $Dist --workpath "$Work\pyi" --specpath "$Work" (Join-Path $Root "build\launcher.py")
 if ($LASTEXITCODE) { throw "pyinstaller failed" }
-Set-Content (Join-Path $Dist "RCDesign_console.bat") "@echo off`r`ncd /d %~dp0`r`npython\python.exe -X utf8 app\main.py %*`r`npause"
+Set-Content (Join-Path $Dist "StabiXGen_console.bat") "@echo off`r`ncd /d %~dp0`r`npython\python.exe -X utf8 app\main.py %*`r`npause"
 
 # 5) smoke test: sample drawing → project → full run (PDF by Microsoft Edge)
 if (-not $NoSmoke) {
@@ -104,6 +104,6 @@ if (-not $NoSmoke) {
 }
 
 # 6) zip
-$zip = Join-Path $Root "dist\RCDesign-win64-v$Ver.zip"
+$zip = Join-Path $Root "dist\StabiXGen-win64-v$Ver.zip"
 Compress-Archive -Path $Dist -DestinationPath $zip -CompressionLevel Optimal
 Write-Host "built $zip ($([math]::Round((Get-Item $zip).Length / 1MB)) MB)"

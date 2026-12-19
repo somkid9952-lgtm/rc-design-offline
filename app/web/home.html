@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 <html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RCDesign — ออกแบบโครงสร้าง ค.ส.ล.</title>
+<title>StabiX Gen — ออกแบบโครงสร้าง ค.ส.ล.</title>
+<link rel="icon" href="/web/favicon.png">
 <style>
 :root{--ink:#17202a;--mut:#5b6773;--line:#dde2e7;--pri:#0b3c5d;--acc:#1a7f37;--bad:#c62828;--bg:#f4f6f8}
 *{box-sizing:border-box}body{margin:0;font:14px/1.5 'Segoe UI','Leelawadee UI',Tahoma,sans-serif;color:var(--ink);background:var(--bg)}
-header{background:var(--pri);color:#fff;padding:14px 24px;display:flex;align-items:center;gap:14px}header b{font-size:18px}header span{opacity:.8;font-size:12.5px}
+header{background:#fff;color:var(--ink);padding:10px 24px;display:flex;align-items:center;gap:16px;border-bottom:3px solid;border-image:linear-gradient(90deg,#1e3a9e,#22d3ee) 1}header img{height:46px;display:block}header span{color:var(--mut);font-size:12.5px}#ver{color:#5f6b7a;font-weight:600}
 header .sp{flex:1}button,.btn{font:inherit;border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 12px;cursor:pointer;color:var(--ink);text-decoration:none;display:inline-block}
 button.pri,.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}button:disabled{opacity:.5;cursor:default}button.danger{color:var(--bad)}
 main{max-width:1100px;margin:22px auto;padding:0 18px}h2{font-size:16px;margin:0 0 10px}
@@ -19,7 +20,7 @@ label{display:grid;gap:3px;font-size:13px}input,select{font:inherit;padding:6px 
 .hint{color:var(--mut);font-size:12px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.empty{padding:40px;text-align:center;color:var(--mut);background:#fff;border:1px dashed var(--line);border-radius:8px}
 .tag{font-size:11.5px;padding:1px 7px;border-radius:9px;background:#eef2f6;color:var(--mut)}.tag.ok{background:#e6f4ea;color:var(--acc)}.tag.bad{background:#fdecea;color:var(--bad)}
 </style></head><body>
-<header><b>RCDesign</b><span>ออกแบบอาคาร ค.ส.ล. 1–4 ชั้น + โครงหลังคาเหล็ก (วสท./มยผ.) · รายงาน PDF · BOQ · DXF · SketchUp</span><span class="sp"></span><span id="ver"></span>
+<header><img src="/web/logo_wordmark.png" alt="StabiX Gen"><span>ออกแบบอาคาร ค.ส.ล. 1–4 ชั้น + โครงหลังคาเหล็ก (วสท./มยผ.) · รายงาน PDF · BOQ · DXF · SketchUp</span><span class="sp"></span><span id="ver"></span>
 <button class="pri" id="newBtn">＋ โครงการใหม่</button></header>
 <main>
 <div id="sys" class="hint" style="margin-bottom:10px"></div>

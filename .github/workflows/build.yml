@@ -22,9 +22,9 @@ jobs:
         run: ./build/build_windows.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: RCDesign-win64
+          name: StabiXGen-win64
           path: |
-            dist/RCDesign-win64-*.zip
+            dist/StabiXGen-win64-*.zip
             dist/smoke_report.pdf
           retention-days: 30
       - name: Read version
@@ -36,9 +36,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.v }}
-          name: RCDesign v${{ steps.ver.outputs.v }} (Windows 10/11, โฟลเดอร์พกพา)
+          name: StabiX Gen v${{ steps.ver.outputs.v }} (Windows 10/11, โฟลเดอร์พกพา)
           target_commitish: ${{ github.sha }}
           body: |
-            ดาวน์โหลด RCDesign-win64-v${{ steps.ver.outputs.v }}.zip → แตกไฟล์ทั้งโฟลเดอร์ → ดับเบิลคลิก RCDesign.exe (อ่าน README_TH.txt)
-          files: dist/RCDesign-win64-*.zip
+            ดาวน์โหลด StabiXGen-win64-v${{ steps.ver.outputs.v }}.zip → แตกไฟล์ทั้งโฟลเดอร์ → ดับเบิลคลิก StabiXGen.exe (อ่าน README_TH.txt)
+          files: dist/StabiXGen-win64-*.zip
           make_latest: true

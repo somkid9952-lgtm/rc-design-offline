@@ -1,4 +1,4 @@
-// RCDesign offline: the parts of the Claude artifact runtime the model page uses, answered by the local program (app/main.py)
+// StabiX Gen offline: the parts of the Claude artifact runtime the model page uses, answered by the local program (app/main.py)
 //   db        → /p/<id>/db/<path>  (runs/status, runs/latest, presets/list …) — JSON files in the project folder
 //   comments  → "send to Claude" = start the Run on this computer (POST /p/<id>/run)
 //   downloads → browser download ; assets → upload to the project folder
@@ -29,7 +29,7 @@
       const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t; while ((t = w.nextNode())) if (/Claude|Run สกิล/.test(t.nodeValue)) t.nodeValue = rep(t.nodeValue); };
     fix(document.body);
     new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) fix(n); }).observe(document.body, {subtree:true, childList:true});
-    const hb = document.createElement('a'); hb.href = '/'; hb.textContent = '⌂ หน้าแรก'; hb.title = 'รายการโครงการ (RCDesign)';
+    const hb = document.createElement('a'); hb.href = '/'; hb.textContent = '⌂ หน้าแรก'; hb.title = 'รายการโครงการ (StabiX Gen)';
     hb.style.cssText = 'position:fixed;right:10px;bottom:34px;z-index:90;background:#0b3c5d;color:#fff;padding:5px 10px;border-radius:6px;font:12px sans-serif;text-decoration:none;opacity:.85';
     document.body.append(hb);
   });
