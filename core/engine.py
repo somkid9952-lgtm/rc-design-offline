@@ -833,10 +833,16 @@ if ROOF_AUTO:
             ROOF_AUTO_RES["roof"] = _MultiRoof(_parts)
         GEO["z_roof_seat"] = _zs
     else:
-        ROOF_AUTO_RES = _RA.generate(_rl, typ="none" if FLAT_ON else ROOF_EDIT.get("type", "hip"), rdir=ROOF_EDIT.get("rdir", "x"), slope=LOAD["slope_deg"], ov=OV,
+        _ra_kw = dict(rdir=ROOF_EDIT.get("rdir", "x"), slope=LOAD["slope_deg"], ov=OV,
                                  sp_r=SP_RAFTER, sp_p=SP_PURLIN, z_seat=GEO["z_roof"], qD=ROOF_D, qL=ROOF_L,
                                  shed_low=ROOF_EDIT.get("shed_low", "y-"), post_w=sprops(SEC_POST)["w"], mrdir=ROOF_EDIT.get("mrdir", "auto"),
                                  skip=ROOF_EDIT.get("del") or (), nopost=ROOF_EDIT.get("nopost") or (), user=ROOF_EDIT.get("user") or (), h_raf=SEC_RAFTER[1] / 100.0)
+        _ra_typ = "none" if FLAT_ON else ROOF_EDIT.get("type", "hip")
+        try: ROOF_AUTO_RES = _RA.generate(_rl, typ=_ra_typ, **_ra_kw)
+        except ValueError as _e:                  # no closed roof outline from the roof beams (e.g. a misread plan) → no auto roof instead of stopping the whole run
+            if _ra_typ == "none": raise
+            ADD_LOG.append("หลังคาอัตโนมัติ: %s — ไม่สร้างโครงหลังคา (ตรวจมาตราส่วน/คานหลังคาจากแบบ แล้วเลือกรูปแบบหลังคาในหน้าโมเดลอีกครั้ง)" % _e)
+            ROOF_AUTO_RES = _RA.generate(_rl, typ="none", **_ra_kw)
     if ROOF_EDIT.get("nopost"): ADD_LOG.append("ลบเสาดั้ง %d ต้น (น้ำหนักถ่ายไปจุดรองรับข้างเคียง)" % len(ROOF_EDIT["nopost"]))
     if ROOF_EDIT.get("user"): ADD_LOG.append("ชิ้นส่วนหลังคาที่ผู้ใช้วาด %d ชิ้น: %s" % (len(ROOF_EDIT["user"]), ", ".join("%s(%s)" % (u.get("id"), u.get("kind")) for u in ROOF_EDIT["user"][:20])))
     if ROOF_EDIT.get("del"): ADD_LOG.append("ลบชิ้นส่วนหลังคา %d ชิ้น: %s" % (len(ROOF_EDIT["del"]), ", ".join(ROOF_EDIT["del"][:20])))

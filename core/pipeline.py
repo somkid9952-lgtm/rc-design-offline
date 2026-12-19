@@ -101,9 +101,41 @@ def pdf_png(src, dpi, prefix, page=1):
     d = pymupdf.open(src); w = len(str(len(d))); pix = d[page - 1].get_pixmap(dpi=dpi); pix.save("%s-%s.png" % (prefix, str(page).zfill(w)))
 
 
+def _note(m):
+    """a note for the program's project card ; printed at once so it also comes through a nested import (levels_import)"""
+    print("note:", m, flush=True)
+
+
+SCALES = (20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200, 250, 300, 500)
+
+def scale_on_sheet(pdf, wd):
+    """the "1:NN" written on the sheet (plan title), read by OCR in the 3 page orientations ; [] when there is no Tesseract"""
+    ts = rcenv.tool("tesseract")
+    if not ts: return []
+    import re
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = None
+    pdf_png(pdf, 200, os.path.join(wd, "sc")); im = Image.open(os.path.join(wd, "sc-1.png")); found = []
+    for r in (0, 90, 270):
+        f = os.path.join(wd, "sc_r.png"); im.rotate(r, expand=True).save(f)
+        out = subprocess.run([ts, f, "-", "--psm", "11"], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+        found += [int(v) for v in re.findall(r"(?<![\d.])1\s?[:;]\s?(\d{2,3})(?![\d.])", out) if int(v) in SCALES]
+    for f in ("sc-1.png", "sc_r.png"):
+        try: os.remove(os.path.join(wd, f))
+        except OSError: pass
+    return found
+
+
 def import_pdf(src, wd, scale=100, page=1):
     src = os.path.abspath(src); os.makedirs(wd, exist_ok=True); H = os.path.join(HERE, "pdf_import")
     pp = pdf_page(src, int(page), os.path.join(wd, "plan_page.pdf"))
+    progress(6, "อ่านมาตราส่วนจากแบบ")
+    try: on = scale_on_sheet(pp, wd)
+    except Exception as e: on = []; _note("อ่านมาตราส่วนจากแบบไม่ได้ (%s) — ใช้ 1:%g" % (e, float(scale)))
+    if len(set(on)) == 1 and on[0] != float(scale):
+        _note("มาตราส่วน: ใช้ 1:%d ตามที่เขียนในแบบ (ค่าที่กรอกไว้ 1:%g)" % (on[0], float(scale))); scale = on[0]
+    elif len(set(on)) > 1 and float(scale) not in on:
+        _note("มาตราส่วน: ในแบบเขียนไว้หลายค่า (%s) แต่ใช้ 1:%g ตามที่กรอก — ถ้าระยะในโมเดลไม่ตรงแบบ ให้สร้างโครงการใหม่ด้วยมาตราส่วนที่ถูก" % (", ".join("1:%d" % v for v in sorted(set(on))), float(scale)))
     _pcfg(os.path.join(wd, "pcfg.json"), pdf=os.path.abspath(pp), S=72 / 25.4 * 1000 / float(scale))
     progress(10, "แปลงหน้าแบบเป็นภาพ")
     pdf_png(pp, 110, os.path.join(wd, "pg")); pdf_png(pp, 600, os.path.join(wd, "hr"))
