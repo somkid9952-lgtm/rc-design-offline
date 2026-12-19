@@ -74,6 +74,42 @@ def beam_fix(s, D, E, tries, grow, mx=25, kA=1.0):
     return None
 
 
+def hook_bars(s, D):
+    """top bars that let the hooked ends of a beam fit in their supports (engine.beam_det: ldh = max(0.075·fy/√f'c·db·As,req/As,prov, 8db, 15) ≤ w − 4) :
+    the smallest top steel ≥ the span's own requirement (top_req, ρmin, M−) in one layer, trying DB12 → DB25 ; None when no bar fits (support too narrow)"""
+    M = D["MAT"]; fc, fy, cv = M["fc"], M["fy"], M["cover"]
+    ends = [e for e in ((s.get("det") or {}).get("ends") or []) if e and not e.get("ok", True)]
+    if not ends: return None
+    b, h, sd = float(s["b"]), float(s["h"]), int(s.get("sd") or 6)
+    d = h - cv - sd / 10.0 - 1.0
+    t2 = s.get("top2") or (0, 12)
+    AsT = s["top"][0] * BAR_A[int(s["top"][1])] + (t2[0] * BAR_A[int(t2[1])] if t2[0] > 0 else 0.0)
+    AsR = max(e["r"] for e in ends) * AsT; av = min(e["av"] for e in ends)
+    tr = s.get("top_req") or (0, 12)
+    Aneed = max(max(14.0 / fy, 0.8 * math.sqrt(fc) / fy) * b * d, tr[0] * BAR_A.get(int(tr[1]), 0.0),
+                as_req(min(float(s.get("Mneg1") or 0), float(s.get("Mneg2") or 0)), b, d, fc, fy) * 1.05, AsR)
+    best = None
+    for db in (12, 16, 20, 25):
+        for n in range(max(2, int(math.ceil(Aneed / BAR_A[db] - 1e-9))), 13):
+            if (b - 2 * cv - 2 * sd / 10.0 - n * db / 10.0) / max(n - 1, 1) < max(2.5, db / 10.0): break
+            Ap = n * BAR_A[db]
+            ldh = max(0.075 * fy / math.sqrt(fc) * db / 10.0 * min(AsR / Ap, 1.0), 8 * db / 10.0, 15.0)
+            if ldh <= av + 1e-6:
+                if best is None or Ap < best[0] - 1e-9: best = (Ap, n, db)
+                break
+    return [best[1], best[2]] if best else None
+
+
+def keep_sec(s, **kw):
+    """the span's present section as an edits.sec entry, with the changes kw"""
+    st = s.get("stir") or {}; t2 = s.get("top2") or (0, 12); b2 = s.get("bot2") or (0, 12); tor = s.get("tor") or (0, 12)
+    v = dict(b=int(round(float(s["b"]))), h=int(round(float(s["h"]))), top=[int(s["top"][0]), int(s["top"][1])], bot=[int(s["bot"][0]), int(s["bot"][1])],
+             top2=[int(t2[0]), int(t2[1])], bot2=[int(b2[0]), int(b2[1])], tor=[int(tor[0]), int(tor[1])], sd=int(s.get("sd") or 6),
+             s=round(float(st.get("s", 15.0) if isinstance(st, dict) else 15.0) / 100.0, 3))
+    if s.get("cut") in (3, 4): v["cut"] = int(s["cut"])
+    v.update(kw); return v
+
+
 def rho_min(q):
     """at least 1 % steel (ACI 10.6.1.1): more bars (even count), then a bigger bar"""
     while q["n"] * BAR_A[q["db"]] < 0.01 * q["b"] * q["h"] - 1e-9:
@@ -106,7 +142,7 @@ def run(maxit=8):
         n = 0; left = []
         spans = {"%s-%d" % (s["line"], s["span_no"]): s for s in D["BEAM_SPANS"]}
         cols = {c["id"]: c for c in D["COLUMNS"]}
-        colng = any(g["cat"] in ("col", "ftg") for g in NG)
+        colng = any(g["cat"] in ("col", "ftg") and tries.get(g["cat"] + ":" + str(g["id"]), 0) < 5 for g in NG)     # columns / footings first, while they can still change
         for g in NG:
             cat, gid = g["cat"], str(g["id"])
             if colng and it < 6 and cat in ("beam", "f3d", "smf") and gid not in cols and gid.replace("-smf", "") not in cols: left.append(g); continue      # columns / footings first
@@ -118,14 +154,32 @@ def run(maxit=8):
                 s = spans[sid]; ed = sid in (E.get("sec") or {})
                 why_ = str(g.get("why", "")); det_ = ("งอฉาก" in why_ or "รายละเอียด" in why_ or "ระยะฝัง" in why_)
                 end_ = ("ปลายซ้าย" in why_, "ปลายขวา" in why_)
-                if det_ and ";" not in why_ and any(end_) and t <= 2:          # hooked bars do not fit in the supporting column: widen that column (5 cm)
+                if det_ and ";" not in why_ and any(end_) and t <= 2:          # hooked top bars do not fit in the support: first smaller / more top bars ...
+                    hb = hook_bars(s, D)
+                    if hb and hb != [int(s["top"][0]), int(s["top"][1])]:
+                        E.setdefault("sec", {})[sid] = keep_sec(s, top=hb, top2=[0, 12]); n += 1
+                        log.append("คาน %s: เหล็กบน %d-DB%d → %d-DB%d ให้เหล็กงอฉากที่ปลายไม่ต่อเนื่องฝังในที่รองรับได้ (ldh ≤ ความกว้างที่รองรับ − 4 ซม.)" % (sid, s["top"][0], s["top"][1], hb[0], hb[1])); continue
+                    sup_ = s.get("sup1") if end_[0] else s.get("sup2")       # ... else a wider support: a girder +5 cm (the column case below)
+                    if sup_ and sup_ not in cols and sup_ != "FREE":
+                        Lb = next((L for L in D.get("LINES") or [] if L.get("id") == s["line"]), None); Lg = next((L for L in D.get("LINES") or [] if L.get("id") == sup_), None)
+                        at = Lb.get("fixed") if Lb else None
+                        gs = [k_ for k_, q_ in spans.items() if q_["line"] == sup_ and (at is None or q_["x1"] - 0.05 <= at <= q_["x2"] + 0.05) and str(q_.get("mat", "")) != "steel"]
+                        if gs and Lg is not None:
+                            for k_ in gs:
+                                q_ = spans[k_]; base = (E.get("sec") or {}).get(k_) or keep_sec(q_)
+                                if base["b"] >= 40: continue
+                                E.setdefault("sec", {})[k_] = dict(base, b=int(base["b"]) + 5); n += 1
+                                log.append("คาน %s (รองรับปลายคาน %s): กว้าง %d → %d ซม. ให้เหล็กงอฉากฝังได้" % (k_, sid, base["b"], base["b"] + 5))
+                            continue
+                    # hooked bars still do not fit in the supporting column: widen that column (5 cm)
                     cid_ = s.get("sup1") if end_[0] else s.get("sup2")
                     if cid_ in cols:
                         q0, q = col_fix(cols[cid_], D, E, False); q0 = dict(q0); q = rho_min(dict(b=int(q0["b"]) + 5, h=int(q0["h"]) + 5, n=int(q0["n"]), db=int(q0["db"]), td=int(q0.get("td") or 6), ts=float(q0.get("ts") or 0.15)))
                         E.setdefault("col", {})[cid_] = q; n += 1
                         log.append("เสา %s: %dx%d → %dx%d ซม. ให้เหล็กงอฉากปลายคาน %s ฝังในเสาได้" % (cid_, q0["b"], q0["h"], q["b"], q["h"], sid)); continue
-                mx_ = max(12, min(int(s["top"][1]), int(s["bot"][1])) - 4) if det_ else 25
-                v = beam_fix(s, D, E, t, grow=not (ed and t == 1) and not (det_ and all(k_ in why_ for k_ in ("รายละเอียด",)) and ";" not in why_), mx=mx_, kA=1.15 if det_ and min(int(s["top"][1]), int(s["bot"][1])) <= 12 else 1.0)
+                det1_ = det_ and ";" not in why_                                 # detailing only — with flexure / shear also failing the bars are sized freely
+                mx_ = max(12, min(int(s["top"][1]), int(s["bot"][1])) - 4) if det1_ else 25
+                v = beam_fix(s, D, E, t, grow=not (ed and t == 1) and not (det_ and all(k_ in why_ for k_ in ("รายละเอียด",)) and ";" not in why_), mx=mx_, kA=1.15 if det1_ and min(int(s["top"][1]), int(s["bot"][1])) <= 12 else 1.0)
                 if not v: left.append(g); continue
                 E.setdefault("sec", {})[sid] = v; n += 1
                 log.append("คาน %s: %dx%d → %dx%d ซม. บน %d-DB%d ล่าง %d-DB%d ปลอก RB%d@%.3f (%s)" % (sid, s["b"], s["h"], v["b"], v["h"], v["top"][0], v["top"][1], v["bot"][0], v["bot"][1], v["sd"], v["s"], g.get("why", "")))
@@ -135,6 +189,17 @@ def run(maxit=8):
                 q0, q = col_fix(c, D, E, ped)
                 E.setdefault("ped" if ped else "col", {})[cid] = q; n += 1
                 log.append("%s %s: %dx%d %d-DB%d → %dx%d %d-DB%d" % ("ตอม่อ" if ped else "เสา", cid, q0["b"], q0["h"], q0["n"], q0["db"], q["b"], q["h"], q["n"], q["db"]))
+            elif cat == "ftg" and "รายละเอียด" in str(g.get("why", "")) and not ((next((x for x in D["FOOT"] if x["id"] == gid), {}).get("det") or {}).get("ok", True)):
+                f = next((x for x in D["FOOT"] if x["id"] == gid), {}); dt = f.get("det") or {}; o = dict((E.get("ftg") or {}).get(gid) or {}); ch = []
+                o.setdefault("kind", f.get("kind") or "pile"); pile = o["kind"] == "pile"
+                if not dt.get("ldh_ok", True):            # hooked mat bars too short beyond the pedestal face: a wider cap / footing
+                    if pile: o["e"] = round(float(o.get("e") or f.get("pe") or 0.30) + 0.05, 2); ch.append("ระยะเข็มถึงขอบฐาน %.2f ม." % o["e"])
+                    else: o["B"] = round(float(o.get("B") or f.get("B") or 1.0) + 0.1, 2); o["L"] = round(float(o.get("L") or f.get("L") or o["B"]) + 0.1, 2); ch.append("ขนาด %.2fx%.2f ม." % (o["B"], o["L"]))
+                if not dt.get("ldc_ok", True) or not dt.get("dmin_ok", True): o["t"] = round(float(o.get("t") or f.get("t") or 0.5) + 0.1, 2); ch.append("หนา %.2f ม." % o["t"])
+                if pile and not dt.get("s_ok", True): o["s"] = round(math.ceil(3 * float(f.get("pD") or 0.3) * 20 - 1e-9) / 20.0, 2); ch.append("ระยะห่างเข็ม %.2f ม. (≥ 3D)" % o["s"])
+                if pile and not dt.get("e_ok", True): o["e"] = max(float(o.get("e") or 0.0), round(math.ceil(float(f.get("pD") or 0.3) * 20 - 1e-9) / 20.0, 2)); ch.append("ระยะเข็มถึงขอบ %.2f ม. (≥ D)" % o["e"])
+                if not ch or t > 4: left.append(g); continue
+                E.setdefault("ftg", {})[gid] = o; n += 1; log.append("ฐานราก %s: %s (รายละเอียดเหล็กฐานราก)" % (gid, ", ".join(ch)))
             elif cat == "ftg":
                 o = dict((E.get("ftg") or {}).get(gid) or {})
                 if not o.get("auto"): o = {"kind": o.get("kind") or "pile", "auto": True}; log.append("ฐานราก %s: ปรับขนาด/จำนวนเข็มตามมาตรฐานอัตโนมัติ" % gid)
