@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RCDesign — ออกแบบโครงสร้าง ค.ส.ล.</title>
+<style>
+:root{--ink:#17202a;--mut:#5b6773;--line:#dde2e7;--pri:#0b3c5d;--acc:#1a7f37;--bad:#c62828;--bg:#f4f6f8}
+*{box-sizing:border-box}body{margin:0;font:14px/1.5 'Segoe UI','Leelawadee UI',Tahoma,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:var(--pri);color:#fff;padding:14px 24px;display:flex;align-items:center;gap:14px}header b{font-size:18px}header span{opacity:.8;font-size:12.5px}
+header .sp{flex:1}button,.btn{font:inherit;border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 12px;cursor:pointer;color:var(--ink);text-decoration:none;display:inline-block}
+button.pri,.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}button:disabled{opacity:.5;cursor:default}button.danger{color:var(--bad)}
+main{max-width:1100px;margin:22px auto;padding:0 18px}h2{font-size:16px;margin:0 0 10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:6px}
+.card h3{margin:0;font-size:15px}.meta{color:var(--mut);font-size:12.5px}.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.bar{height:6px;background:#e7ebef;border-radius:3px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc);transition:width .4s}
+.err{color:var(--bad);font-size:12.5px;white-space:pre-wrap;max-height:120px;overflow:auto}
+dialog{border:0;border-radius:10px;padding:0;width:min(620px,94vw);box-shadow:0 12px 40px rgba(0,0,0,.25)}dialog::backdrop{background:rgba(20,24,32,.35)}
+.dh{background:var(--pri);color:#fff;padding:10px 16px;font-weight:600}.db{padding:14px 16px;display:grid;gap:10px}
+label{display:grid;gap:3px;font-size:13px}input,select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:5px}
+.hint{color:var(--mut);font-size:12px}.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}.empty{padding:40px;text-align:center;color:var(--mut);background:#fff;border:1px dashed var(--line);border-radius:8px}
+.tag{font-size:11.5px;padding:1px 7px;border-radius:9px;background:#eef2f6;color:var(--mut)}.tag.ok{background:#e6f4ea;color:var(--acc)}.tag.bad{background:#fdecea;color:var(--bad)}
+</style></head><body>
+<header><b>RCDesign</b><span>ออกแบบอาคาร ค.ส.ล. 1–4 ชั้น + โครงหลังคาเหล็ก (วสท./มยผ.) · รายงาน PDF · BOQ · DXF · SketchUp</span><span class="sp"></span><span id="ver"></span>
+<button class="pri" id="newBtn">＋ โครงการใหม่</button></header>
+<main>
+<div id="sys" class="hint" style="margin-bottom:10px"></div>
+<h2>โครงการ</h2>
+<div id="list" class="grid"></div>
+</main>
+<dialog id="dlg"><form method="dialog" id="frm"><div class="dh">โครงการใหม่จากไฟล์แบบ</div><div class="db">
+<label>ชื่อโครงการ<input name="name" id="fName" placeholder="เช่น บ้าน 2 ชั้น คุณสมชาย"></label>
+<label>ไฟล์แบบโครงสร้าง (DWG / DXF / PDF เวกเตอร์)<input type="file" name="files" id="fFile" accept=".dwg,.dxf,.pdf" required></label>
+<label>วิธีอ่านแบบ<select name="mode" id="fMode">
+<option value="auto">อัตโนมัติ — อ่านทุกแปลนโครงสร้างในไฟล์ (อาคาร 1–4 ชั้น)</option>
+<option value="single">แปลนโครงสร้างชั้น 1 แปลนเดียว</option>
+<option value="arch">มีแต่แปลนสถาปัตย์ — ให้โปรแกรมวางคาน/เสา/พื้นเอง</option></select></label>
+<div class="two" id="pdfOpt"><label>มาตราส่วนแบบ PDF (1:…)<input name="scale" type="number" value="100" min="1"></label><label>หน้าแปลนโครงสร้างชั้น 1<input name="page" type="number" value="1" min="1"></label></div>
+<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="full" value="1" style="width:auto"> สร้างรายงาน PDF + SketchUp ด้วยเลย (ช้ากว่า — ทำทีหลังด้วย ⚡ Run โหมดเต็มก็ได้)</label>
+<div class="hint">โปรแกรมอ่านแบบ สร้างโมเดล คำนวณ แล้วเปิดหน้าโมเดล 3D — ตรวจค่าในหน้าต่าง “ตั้งค่าการออกแบบ” (ดิน/เข็ม วัสดุ น้ำหนัก ที่ตั้งอาคาร) ก่อนใช้ผล</div>
+<div id="fMsg" class="err"></div>
+<div class="row" style="justify-content:flex-end"><button type="button" id="fCancel">ยกเลิก</button><button type="submit" class="pri" id="fGo">อ่านแบบและสร้างโมเดล</button></div>
+</div></form></dialog>
+<script>
+const $ = id => document.getElementById(id), esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+async function J(u, o) { const r = await fetch(u, o); const t = await r.text(); let d; try { d = JSON.parse(t); } catch (e) { d = {error:t}; } if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status)); return d; }
+const ST = {running:'กำลังทำงาน', done:'เสร็จ', error:'ไม่สำเร็จ'};
+async function load() {
+  let L; try { L = await J('/api/projects'); } catch (e) { $('list').innerHTML = `<div class="empty">ติดต่อโปรแกรมไม่ได้: ${esc(e.message)}</div>`; return; }
+  if (!L.length) { $('list').innerHTML = '<div class="empty">ยังไม่มีโครงการ — กด “＋ โครงการใหม่” แล้วเลือกไฟล์แบบ DWG / DXF / PDF</div>'; return 0; }
+  $('list').innerHTML = L.map(p => { const j = p.job, run = j && j.state === 'running';
+    return `<div class="card" data-id="${esc(p.id)}"><h3>${esc(p.name)}</h3>
+      <div class="meta">${esc((p.src || []).join(', '))} · สร้าง ${esc((p.created || '').slice(0, 16))}${p.updated ? ' · คำนวณล่าสุด ' + esc(p.updated) : ''}</div>
+      ${j ? `<div><span class="tag ${j.state === 'done' ? 'ok' : j.state === 'error' ? 'bad' : ''}">${ST[j.state] || j.state}</span> <span class="meta">${esc(j.step || '')}</span></div>${run ? `<div class="bar"><i style="width:${+j.pct || 2}%"></i></div>` : ''}${j.state === 'error' ? `<div class="err">${esc(j.error || '')}</div>` : ''}${j.notes && j.notes.length ? `<div class="hint">${esc(j.notes.join(' · '))}</div>` : ''}` : ''}
+      <div class="row">${p.has_model ? `<a class="btn pri" href="/p/${encodeURIComponent(p.id)}/">เปิดโมเดล 3D</a>` : ''}
+      <button data-a="folder" title="เปิดโฟลเดอร์ไฟล์ผลลัพธ์ (PDF, BOQ, DXF, SketchUp)">โฟลเดอร์ไฟล์</button><button data-a="log">บันทึกการทำงาน</button>
+      <button data-a="ren">เปลี่ยนชื่อ</button><button data-a="del" class="danger" ${run ? 'disabled' : ''}>ลบ</button></div></div>`; }).join('');
+  return L.some(p => p.job && p.job.state === 'running');
+}
+$('list').addEventListener('click', async ev => { const b = ev.target.closest('button[data-a]'); if (!b) return; const id = b.closest('.card').dataset.id, a = b.dataset.a;
+  try {
+    if (a === 'folder') await J(`/api/projects/${id}/folder`, {method:'POST'});
+    if (a === 'log') window.open(`/api/projects/${id}/log`, '_blank');
+    if (a === 'ren') { const n = prompt('ชื่อโครงการใหม่'); if (n) await J(`/api/projects/${id}/rename`, {method:'POST', body:JSON.stringify({name:n})}); }
+    if (a === 'del' && confirm('ลบโครงการนี้และไฟล์ทั้งหมดของโครงการ? (กู้คืนไม่ได้)')) await J(`/api/projects/${id}`, {method:'DELETE'});
+  } catch (e) { alert(e.message); } tick(); });
+let timer = null;
+async function tick() { clearTimeout(timer); const busy = await load(); timer = setTimeout(tick, busy ? 1500 : 8000); }
+$('newBtn').onclick = () => { $('fMsg').textContent = ''; $('dlg').showModal(); };
+$('fCancel').onclick = () => $('dlg').close();
+const pdfOpt = () => { const f = $('fFile').files[0]; $('pdfOpt').style.display = f && /\.pdf$/i.test(f.name) ? '' : 'none'; if (f && !$('fName').value) $('fName').value = f.name.replace(/\.[^.]+$/, ''); };
+$('fFile').onchange = pdfOpt; pdfOpt();
+$('frm').onsubmit = async ev => { ev.preventDefault(); const fd = new FormData($('frm')); if (!$('fFile').files.length) { $('fMsg').textContent = 'เลือกไฟล์แบบก่อน'; return; }
+  $('fGo').disabled = true; $('fMsg').textContent = 'กำลังส่งไฟล์…';
+  try { await J('/api/projects', {method:'POST', body:fd}); $('dlg').close(); $('frm').reset(); tick(); } catch (e) { $('fMsg').textContent = e.message; }
+  $('fGo').disabled = false; };
+(async () => { try { const i = await J('/api/info'); $('ver').textContent = 'v' + i.version;
+  $('sys').innerHTML = `ข้อมูลโครงการ: ${esc(i.data)} · รายงาน PDF: ${i.chrome ? '✓ Microsoft Edge' : '✗ ไม่พบ Edge/Chrome'} · อ่าน DWG: ${i.dwg ? '✓' : '✗ (ใช้ DXF แทน)'} · OCR: ${i.ocr ? '✓' : '—'}`; } catch (e) {}
+  if (/[?&]new=1/.test(location.search)) $('newBtn').click(); tick(); })();
+</script></body></html>

@@ -1,0 +1,342 @@
+# -*- coding: utf-8 -*-
+"""RC structural walls (shear walls) and lift cores — ACI 318-19 chapter 11 (ordinary walls) / 18.10 (special structural walls), units kg, cm, ksc.
+Walls are lateral-force elements only: they take their stiffness share of the storey shears (engine.lat_share) and their own weight (+ a load at the top) ;
+the gravity beams stay on the columns. A lift core is cut into rectangular legs (the door side split in two), each leg designed in its own plane.
+JS twins in viewer_tpl.html: swLegsJ (legs), swIeqJ (stiffness)."""
+import math
+
+BA = {9: 0.636, 10: 0.785, 12: 1.131, 16: 2.011, 20: 3.142, 25: 4.909}
+SPACINGS = (30.0, 25.0, 20.0, 15.0, 12.5, 10.0)
+
+
+def legs_of(w):
+    """wall record → legs [dict(id, wall, x1, y1, x2, y2, t, orient, lw)] (plan m, t cm) ; legs run along x or y.
+    kind "wall": p1 → p2 (snapped to the nearer axis) ; kind "core": inner clear size Lx × Ly (m) about (cx, cy), wall t (cm),
+    door on side N / S / E / W (+y / −y / +x / −x) of width door (m), "" = closed box"""
+    t = float(w.get("t", 20)); tm = t / 100.0; out = []
+    if w.get("kind") == "core":
+        cx, cy, Lx, Ly = float(w["cx"]), float(w["cy"]), float(w["Lx"]), float(w["Ly"]); dr = (w.get("door") or "").upper(); dw = float(w.get("door_w", 0) or 0)
+        yN, yS, xE, xW = cy + Ly / 2 + tm / 2, cy - Ly / 2 - tm / 2, cx + Lx / 2 + tm / 2, cx - Lx / 2 - tm / 2
+        sides = {"N": ("x", yN, xW - tm / 2, xE + tm / 2), "S": ("x", yS, xW - tm / 2, xE + tm / 2),     # flanges full length (corners), webs between them
+                 "E": ("y", xE, yS + tm / 2, yN - tm / 2), "W": ("y", xW, yS + tm / 2, yN - tm / 2)}
+        for sd, (o, f, a, b) in sides.items():
+            segs = [(a, b)]
+            if sd == dr and dw > 0:
+                m_ = (a + b) / 2; segs = [(a, m_ - dw / 2), (m_ + dw / 2, b)]
+            for k, (p, q) in enumerate(segs):
+                if q - p < 0.15: continue
+                lid = "%s-%s%s" % (w["id"], sd, ("" if len(segs) == 1 else str(k + 1)))
+                out.append(dict(id=lid, wall=w["id"], orient=o, x1=p if o == "x" else f, y1=f if o == "x" else p, x2=q if o == "x" else f, y2=f if o == "x" else q, t=t, lw=q - p, **_hgt(w)))
+        return out
+    (x1, y1), (x2, y2) = w["p1"], w["p2"]
+    o = "x" if abs(x2 - x1) >= abs(y2 - y1) else "y"
+    if o == "x": y2 = y1 = (y1 + y2) / 2; x1, x2 = sorted((x1, x2))
+    else: x2 = x1 = (x1 + x2) / 2; y1, y2 = sorted((y1, y2))
+    lw = (x2 - x1) if o == "x" else (y2 - y1)
+    return [dict(id=w["id"], wall=w["id"], orient=o, x1=x1, y1=y1, x2=x2, y2=y2, t=t, lw=lw, **_hgt(w))] if lw >= 0.15 else []
+
+
+def _hgt(w):
+    """height of a wall / core: top = the level it stops at (None = the top of the building), ext = m above that level (lift overrun) ;
+    rb = the user's bars for the wall (model page: curt, dbh, sh, dbv, sv, nb, dbb — any subset, the rest designed)"""
+    try: top = int(w["top"]) if w.get("top") not in (None, "", 0) else None
+    except (TypeError, ValueError): top = None
+    rb = {k: v for k, v in (w.get("rb") or {}).items() if v not in (None, "", 0)}
+    return dict(top=top, ext=max(0.0, float(w.get("ext") or 0.0)), rb=rb)
+
+
+def lift_roof(w):
+    """lift-roof slab of a core (w["roof"] = {on, t cm}) : plan box over the shaft + walls (m) and thickness (m), else None"""
+    r = w.get("roof") or {}
+    if w.get("kind") != "core" or not r.get("on"): return None
+    tm = float(w.get("t", 20)) / 100.0; cx, cy, Lx, Ly = float(w["cx"]), float(w["cy"]), float(w["Lx"]), float(w["Ly"])
+    return dict(x=[cx - Lx / 2 - tm, cx + Lx / 2 + tm], y=[cy - Ly / 2 - tm, cy + Ly / 2 + tm], t=float(r.get("t", 15)) / 100.0, LL=float(r.get("LL", 100)))
+
+
+def k_inplane(lw_cm, t_cm, H_cm, Ec):
+    """lateral stiffness (kg/cm) of a cantilever wall at its top: flexure 0.70Ig + shear (G = Ec/2.4, A·5/6)"""
+    I = 0.70 * t_cm * lw_cm ** 3 / 12.0; A = t_cm * lw_cm
+    return 1.0 / (H_cm ** 3 / (3 * Ec * I) + 1.2 * H_cm / (Ec / 2.4 * A))
+
+
+def I_eq(lw_cm, t_cm, H_cm, nst, h_cm, Ec):
+    """the wall as a column in engine.lat_share (stiffness index = b·h³ with storey springs 12·Ec·0.7·I/h³, N storeys in series):
+    N·k_wall = 12·Ec·0.7·(I_eq/12)/h³ → I_eq = N·k_wall·h³/(0.7·Ec)"""
+    return nst * k_inplane(lw_cm, t_cm, H_cm, Ec) * h_cm ** 3 / (0.7 * Ec)
+
+
+def beta1(fc):
+    return max(0.65, min(0.85, 0.85 - 0.05 * (fc - 280.0) / 70.0))
+
+
+def bars_of(lw, t, cover, curt, dbv, sv, nb, dbb):
+    """vertical bars [(x from the left end cm, area cm2)] : nb boundary bars at each end (rows of 2 at 10 cm, first at cover + 1.6), web bars at sv"""
+    out = []; x0 = cover + 1.6 + dbb / 20.0; rows = max(1, nb // 2) if curt == 2 or nb >= 2 else 1; per = nb / rows
+    ends = [x0 + 10.0 * i for i in range(rows)]
+    for x in ends: out += [(x, per * BA[dbb]), (lw - x, per * BA[dbb])]
+    a, b = ends[-1] + sv, lw - ends[-1] - sv * 0.5
+    x = a
+    while x < b + 1e-6:
+        out.append((x, curt * BA[dbv])); x += sv
+    return out
+
+
+def pm_curve(lw, t, bars, fc, fy, Es=2.04e6):
+    """φPn–φMn points (kg, kg-m) of a rectangular wall section lw × t (cm) about its centre, c from 0.02lw to 1.5lw ;
+    φ 0.65–0.90 by the extreme tension strain (ACI 21.2.2) ; φPn ≤ 0.80φP0"""
+    b1 = beta1(fc); ey = fy / Es; Ag = lw * t; As = sum(a for _, a in bars)
+    P0 = 0.85 * fc * (Ag - As) + fy * As; Pmax = 0.80 * 0.65 * P0
+    pts = []
+    for i in range(1, 161):
+        c = lw * (0.01 + 1.6 * i / 160.0); a = min(b1 * c, lw)
+        Cc = 0.85 * fc * a * t; Mc = Cc * (lw / 2 - a / 2)
+        P, M = Cc, Mc; et = 0.0
+        for (x, A) in bars:
+            es = 0.003 * (c - x) / c; fs = max(-fy, min(fy, Es * es))
+            if x < a: fs -= 0.85 * fc                       # displaced concrete
+            P += fs * A; M += fs * A * (lw / 2 - x)
+            et = max(et, -es)
+        phi = 0.65 if et <= ey else (0.90 if et >= ey + 0.003 else 0.65 + 0.25 * (et - ey) / 0.003)
+        pts.append((c, min(phi * P, Pmax), phi * M / 100.0, phi))
+    # pure tension end
+    pts.append((0.0, -0.9 * fy * As, 0.0, 0.9))
+    return sorted(pts, key=lambda p: p[1]), Pmax
+
+
+def phiMn_at(curve, Pu):
+    """φMn (kg-m) and c (cm) of the curve at φPn = Pu (linear between points) ; (0, None) when Pu is outside"""
+    best = (0.0, None)
+    for (c1, p1, m1, _f1), (c2, p2, m2, _f2) in zip(curve[:-1], curve[1:]):
+        if (p1 - Pu) * (p2 - Pu) <= 0 and abs(p2 - p1) > 1e-9:
+            r = (Pu - p1) / (p2 - p1); m = m1 + r * (m2 - m1)
+            if m > best[0]: best = (m, c1 + r * (c2 - c1))
+    return best
+
+
+def design_leg(leg, F, mat, special, nst, hw_m, Pd_top=0.0, Pl_top=0.0, combos=()):
+    """leg: legs_of item ; F: dict(VE (kg, in-plane base shear, service-level seismic), ME (kg-m), VW, MW) ;
+    mat: fc, fy, fyt, cover, gamma ; combos: [(aD, aL, aE or aW, name, kind 'E' / 'W')] ; returns the design (bars, checks, ok)"""
+    fc, fy, fyt, cov = mat["fc"], mat["fy"], mat["fyt"], mat["cover"]
+    lw, t = leg["lw"] * 100.0, float(leg["t"]); Acv = lw * t; hw = hw_m * 100.0; r_ = hw / lw
+    PD = t / 100.0 * leg["lw"] * hw_m * mat["gamma"] + Pd_top; PL = Pl_top
+    ac = 0.80 if r_ <= 1.5 else (0.53 if r_ >= 2.0 else 0.80 + (r_ - 1.5) / 0.5 * (0.53 - 0.80))
+    cases = []
+    for (aD, aL, aX, nm, kd) in combos:
+        V, M = (F["VE"], F["ME"]) if kd == "E" else (F["VW"], F["MW"])
+        N = float(F.get("NE" if kd == "E" else "NW", 0.0) or 0.0)          # axial of the leg from the lateral load (3D frame: core flange action / overturning)
+        if V <= 0 and M <= 0: continue
+        for sN in ((1, -1) if N > 0 else (0,)):
+            cases.append(dict(nm=nm + ("" if not sN else (" (N+)" if sN > 0 else " (N−)")), kind=kd, Pu=aD * PD + aL * PL + sN * aX * N, Vu=aX * V, Mu=aX * M))
+    if not cases: cases = [dict(nm="1.4D", kind="-", Pu=1.4 * PD, Vu=0.0, Mu=0.0)]
+    Vu = max(c["Vu"] for c in cases); VuE = max([c["Vu"] for c in cases if c["kind"] == "E"] or [0.0])
+    # special walls (18.10.3.3): Ve = Ωv·ωv·VuE ≤ 3VuE, Ωv = 1.5 (hw/lw > 1.5), ωv = 0.9 + ns/10 (hw/lw ≥ 2, ns ≤ 6)
+    Om = (1.5 if r_ > 1.5 else 1.0) if special else 1.0
+    om = (0.9 + min(nst, 6) / 10.0) if (special and r_ >= 2.0) else 1.0
+    Ve = max(Vu, min(Om * om * VuE, 3.0 * VuE)) if special else Vu
+    rb = leg.get("rb") or {}                                       # user bars (model page) — fixed, then checked (NG reported, not changed)
+    curt = 2 if (t >= 25 or (special and (Ve > 0.53 * math.sqrt(fc) * Acv or r_ >= 2.0))) else 1
+    if rb.get("curt") in (1, 2, "1", "2"): curt = int(rb["curt"])
+    low = Ve <= 0.5 * 0.75 * ac * math.sqrt(fc) * Acv
+    rt_min = 0.0025 if (special or not low) else 0.0020
+    rl_min = 0.0025 if special else (0.0012 if low else max(0.0025, 0.0025 + 0.5 * (2.5 - r_) * (rt_min - 0.0025)))
+    smax = min(3 * t, 45.0) if not special else 45.0
+    Vmax = 2.65 * math.sqrt(fc) * Acv
+    # horizontal bars: smallest weight meeting ρt,min and φVn ≥ Ve
+    hor = None; _uh = bool(rb.get("dbh")) or bool(rb.get("sh"))
+    for dbh in ((int(rb["dbh"]),) if rb.get("dbh") else (9, 12, 16)):
+        for s in ((float(rb["sh"]),) if rb.get("sh") else SPACINGS):
+            if s > smax + 1e-9 and not rb.get("sh"): continue
+            rt = curt * BA[dbh] / (t * s)
+            if rt < rt_min - 1e-12 and not _uh: continue
+            phiVn = 0.75 * min(Acv * (ac * math.sqrt(fc) + rt * (fyt if dbh == 9 else fy)), Vmax)
+            if phiVn >= Ve - 1e-6:
+                w_ = curt * BA[dbh] / s
+                if hor is None or w_ < hor["w"] - 1e-12: hor = dict(db=dbh, s=s, rt=rt, phiVn=phiVn, w=w_)
+    if hor is None and _uh:                                       # the user's set does not carry Ve: kept as given, the check reports it
+        dbh = int(rb.get("dbh") or 12); s = float(rb.get("sh") or 20.0); rt = curt * BA[dbh] / (t * s)
+        hor = dict(db=dbh, s=s, rt=rt, phiVn=0.75 * min(Acv * (ac * math.sqrt(fc) + rt * (fyt if dbh == 9 else fy)), Vmax), w=curt * BA[dbh] / s)
+    if hor is None:
+        s = max(x for x in SPACINGS if x <= smax); rt = curt * BA[16] / (t * s)
+        hor = dict(db=16, s=10.0, rt=curt * BA[16] / (t * 10.0), phiVn=0.75 * min(Acv * (ac * math.sqrt(fc) + curt * BA[16] / (t * 10.0) * fy), Vmax), w=0)
+    # vertical web bars + boundary bars: lightest set with φMn(Pu) ≥ Mu for every case and Pu ≤ φPn,max
+    ver = None; bopts = [(2, 12), (2, 16), (4, 16), (4, 20), (6, 20), (8, 20), (6, 25), (8, 25), (10, 25), (12, 25)]
+    _uv = any(rb.get(k) for k in ("dbv", "sv", "nb", "dbb"))
+    if rb.get("nb") and rb.get("dbb"): bopts = [(int(rb["nb"]), int(rb["dbb"]))]
+    elif rb.get("nb"): bopts = [(int(rb["nb"]), d_) for d_ in (12, 16, 20, 25)]
+    elif rb.get("dbb"): bopts = [(n_, int(rb["dbb"])) for n_ in (2, 4, 6, 8, 10, 12)]
+    for dbv in ((int(rb["dbv"]),) if rb.get("dbv") else (12, 16)):
+        for s in ((float(rb["sv"]),) if rb.get("sv") else SPACINGS):
+            if s > smax + 1e-9 and not rb.get("sv"): continue
+            rl = curt * BA[dbv] / (t * s)
+            if rl < rl_min - 1e-12 and not _uv: continue
+            for nb, dbb in bopts:
+                if curt == 1 and nb > 2 and nb % 2: continue
+                if nb * BA[dbb] < float(leg.get("Ab_min", 0) or 0) - 1e-9: continue     # end replacing an absorbed column: bars ≥ the column's
+                bars = bars_of(lw, t, cov, curt, dbv, s, nb, dbb); cur, Pmax = pm_curve(lw, t, bars, fc, fy)
+                res = [(c, phiMn_at(cur, c["Pu"])) for c in cases]
+                if all(c["Pu"] <= Pmax and m >= c["Mu"] - 1e-6 for c, (m, _cc) in res):
+                    w_ = sum(a for _, a in bars)
+                    if ver is None or w_ < ver["As"] - 1e-9: ver = dict(db=dbv, s=s, rl=rl, nb=nb, dbb=dbb, bars=bars, curve=cur, Pmax=Pmax, res=res, As=w_)
+                    break
+    ok_pm = ver is not None
+    if ver is None and _uv:             # the user's set: kept as given (lightest boundary option if only the web bars were given), the checks report it
+        dbv, s = int(rb.get("dbv") or 12), float(rb.get("sv") or 20.0); nb, dbb = (int(rb.get("nb") or bopts[0][0]), int(rb.get("dbb") or bopts[0][1]))
+        bars = bars_of(lw, t, cov, curt, dbv, s, nb, dbb); cur, Pmax = pm_curve(lw, t, bars, fc, fy)
+        ver = dict(db=dbv, s=s, rl=curt * BA[dbv] / (t * s), nb=nb, dbb=dbb, bars=bars, curve=cur, Pmax=Pmax, res=[(c, phiMn_at(cur, c["Pu"])) for c in cases], As=sum(a for _, a in bars))
+    if ver is None:                     # none found: report the heaviest set
+        dbv, s, nb, dbb = 16, 10.0, 12, 25; bars = bars_of(lw, t, cov, curt, dbv, s, nb, dbb); cur, Pmax = pm_curve(lw, t, bars, fc, fy)
+        ver = dict(db=dbv, s=s, rl=curt * BA[dbv] / (t * s), nb=nb, dbb=dbb, bars=bars, curve=cur, Pmax=Pmax, res=[(c, phiMn_at(cur, c["Pu"])) for c in cases], As=sum(a for _, a in bars))
+    if _uv: ok_pm = all(c["Pu"] <= ver["Pmax"] and m >= c["Mu"] - 1e-6 for c, (m, _cc) in ver["res"])
+    gov = max(ver["res"], key=lambda q: q[0]["Mu"] / max(q[1][0], 1e-6))
+    ratio_pm = max(q[0]["Mu"] / max(q[1][0], 1e-6) for q in ver["res"]) if any(q[0]["Mu"] > 0 for q in ver["res"]) else max(q[0]["Pu"] / ver["Pmax"] for q in ver["res"])
+    # boundary elements (special walls, 18.10.6.3 stress method): σ = Pu/Ag + Mu/S > 0.2f'c → confined boundary, length ≥ max(c − 0.1lw, c/2)
+    sig = max(c["Pu"] / Acv + c["Mu"] * 100.0 / (t * lw ** 2 / 6.0) for c in cases)
+    cgov = gov[1][1] or 0.0
+    be = None
+    if special and sig > 0.2 * fc:
+        Lbe = max(cgov - 0.1 * lw, cgov / 2.0, 30.0); hd = 12 if ver["dbb"] >= 20 else 9
+        s_be = min(t / 3.0, 6 * ver["dbb"] / 10.0, 15.0); s_be = max(5.0, math.floor(s_be / 2.5) * 2.5); bc = t - 2 * cov
+        Ash_req = 0.09 * s_be * bc * fc / fyt; legs = max(2, math.ceil(Ash_req / BA[hd] - 1e-9))
+        be = dict(L=Lbe, db=hd, s=s_be, legs=legs, Ash=legs * BA[hd], Ash_req=Ash_req, sig=sig)
+    chk = [("ความหนา t ≥ 15 ซม.%s" % (" (ผนังพิเศษแนะนำ ≥ 20)" if special else ""), t >= (20 if special else 15) - 1e-9, "t %.0f ซม." % t),
+           ("เหล็กนอน ρt ≥ %.4f, s ≤ %.0f ซม." % (rt_min, smax), hor["rt"] >= rt_min - 1e-12 and hor["s"] <= smax + 1e-9, "%s%d @%.1f ซม. %s ρt %.4f" % ("RB" if hor["db"] == 9 else "DB", hor["db"], hor["s"], "2 แผง" if curt == 2 else "1 แผง", hor["rt"])),
+           ("เหล็กตั้ง ρl ≥ %.4f" % rl_min, ver["rl"] >= rl_min - 1e-12, "DB%d @%.1f ซม. ρl %.4f + ขอบผนัง %d-DB%d ต่อปลาย" % (ver["db"], ver["s"], ver["rl"], ver["nb"], ver["dbb"])),
+           ("แรงเฉือน φVn = 0.75·Acv(αc√f'c + ρt·fy) ≥ %s" % ("Ve = Ωv·ωv·Vu" if special else "Vu"), hor["phiVn"] >= Ve - 1e-6, "Ve %.0f ≤ φVn %.0f กก. (αc %.2f, hw/lw %.2f)" % (Ve, hor["phiVn"], ac, r_)),
+           ("แรงอัด + ดัด (P-M ในระนาบผนัง)", ok_pm, "%s: Pu %.0f กก., Mu %.0f ≤ φMn %.0f กก.-ม." % (gov[0]["nm"], gov[0]["Pu"], gov[0]["Mu"], gov[1][0]))]
+    if leg.get("Ab_min"): chk.append(("ขอบผนังแทนเสา %s: เหล็กขอบ ≥ เหล็กเสาเดิม" % ", ".join(leg.get("abs_cols") or []), ver["nb"] * BA[ver["dbb"]] >= leg["Ab_min"] - 1e-9,
+                                      "%d-DB%d = %.2f ≥ %.2f ตร.ซม. (ρ 1%% ของหน้าตัดเสาเดิม)" % (ver["nb"], ver["dbb"], ver["nb"] * BA[ver["dbb"]], leg["Ab_min"])))
+    if special: chk.append(("ขอบผนังพิเศษ (18.10.6.3: σ > 0.2f'c)", True, ("ต้องมี: ยาว %.0f ซม. ปลอก %s%d %d ขา @%.1f ซม. (Ash %.2f ≥ %.2f ตร.ซม.)" % (be["L"], "RB" if be["db"] == 9 else "DB", be["db"], be["legs"], be["s"], be["Ash"], be["Ash_req"])) if be else "ไม่ต้อง (σ %.1f ≤ 0.2f'c = %.1f ksc) — ใช้ปลอกขอบตาม 18.10.6.5" % (sig, 0.2 * fc)))
+    return dict(leg=leg, lw=lw, t=t, hw=hw, PD=PD, PL=PL, cases=cases, Vu=Vu, Ve=Ve, Om=Om, om=om, ac=ac, curt=curt, special=special, low=low, rt_min=rt_min, rl_min=rl_min, smax=smax,
+                hor=hor, ver={k: v for k, v in ver.items() if k not in ("curve",)}, curve=[(p[1], p[2]) for p in ver["curve"]], gov=dict(case=gov[0], phiMn=gov[1][0], c=gov[1][1]),
+                ratio=max(ratio_pm, Ve / max(hor["phiVn"], 1e-6)), sig=sig, be=be, checks=chk, ok=all(c[1] for c in chk), user=bool(rb))
+
+
+def footing(legs, P_D, P_L, Mx, My, qa, fc, fy, cover, gamma=2400.0, ext0=0.5, t0=0.40, fix=None):
+    """one rectangular footing under a wall / core (plan m) : service P (kg), overturning moments Mx (about the x axis, from forces along y) / My (kg-m, service lateral) ;
+    bearing qmax ≤ 1.33qa (lateral) and ≤ qa (gravity), overturning 0.6D: Mr ≥ 1.5·M ; one-way shear and flexure at the wall face ; grows by 0.10 m"""
+    xs = [v for g in legs for v in (g["x1"], g["x2"])]; ys = [v for g in legs for v in (g["y1"], g["y2"])]; tm = max(g["t"] for g in legs) / 100.0
+    X0, X1, Y0, Y1 = min(xs) - tm / 2, max(xs) + tm / 2, min(ys) - tm / 2, max(ys) + tm / 2
+    fix = {k: float(v) for k, v in (fix or {}).items() if v not in (None, "", 0)}       # the user's footing (model page): Bx, By, t (m), db (mm), s (cm) — checked, not changed
+    ext = ext0; tf = fix.get("t", t0)
+    for _ in range(80):
+        Bx, By = X1 - X0 + 2 * ext, Y1 - Y0 + 2 * ext
+        if fix.get("Bx"): Bx = max(fix["Bx"], X1 - X0)
+        if fix.get("By"): By = max(fix["By"], Y1 - Y0)
+        A = Bx * By; Wf = A * tf * gamma
+        P = P_D + P_L + Wf; Pmin = 0.6 * (P_D + Wf)
+        ex, ey = abs(My) / max(P, 1), abs(Mx) / max(P, 1)
+        fx_ = (1 + 6 * ex / Bx) if ex <= Bx / 6 else (2.0 / (3 * (0.5 - ex / Bx)) if ex < 0.5 * Bx else 9e9)      # partial contact beyond the kern
+        fy_ = (1 + 6 * ey / By) if ey <= By / 6 else (2.0 / (3 * (0.5 - ey / By)) if ey < 0.5 * By else 9e9)
+        qmax = P / A * (fx_ * fy_ if (ex > Bx / 6 or ey > By / 6) else (1 + 6 * ex / Bx + 6 * ey / By))
+        q_g = (P_D + P_L + Wf) / A
+        otm_ok = Pmin * Bx / 2 >= 1.5 * abs(My) - 1e-6 and Pmin * By / 2 >= 1.5 * abs(Mx) - 1e-6
+        if (qmax <= 1.33 * qa and q_g <= qa and otm_ok) or (fix.get("Bx") and fix.get("By")): break
+        ext += 0.10
+    if fix.get("Bx") or fix.get("By"): ext = max((Bx - (X1 - X0)) / 2, (By - (Y1 - Y0)) / 2, 0.0)
+    _ex = ((Bx - (X1 - X0)) / 2, (By - (Y1 - Y0)) / 2)
+    # thickness: one-way shear at d from the wall face with qu = 1.4·qmax over the projection ext
+    qu = 1.4 * min(qmax, 1.33 * qa) / 1e4                # ksc
+    if not fix.get("t"):
+        for tf_ in [x / 100.0 for x in range(40, 151, 5)]:
+            d = tf_ * 100 - cover - 1.6
+            Vu = qu * max(ext * 100 - d, 0.0) * 100.0         # per metre width
+            if Vu <= 0.75 * 0.53 * math.sqrt(fc) * 100 * d: tf = max(tf, tf_); break
+    d = tf * 100 - cover - 1.6
+    v_ok = qu * max(ext * 100 - d, 0.0) * 100.0 <= 0.75 * 0.53 * math.sqrt(fc) * 100 * d + 1e-6
+    Mu = qu * (ext * 100) ** 2 / 2 * 100.0       # kg-cm per m
+    Rn = Mu / (0.9 * 100 * d * d); rho = 0.85 * fc / fy * (1 - math.sqrt(max(0.0, 1 - 2 * Rn / (0.85 * fc))))
+    As = max(rho * 100 * d, 0.0018 * 100 * tf * 100)
+    db = int(fix.get("db") or 16); s = 30.0
+    if fix.get("s"): s = fix["s"]
+    else:
+        for s_ in (30, 25, 20, 15, 12.5, 10):
+            if BA[db] * 100 / s_ >= As - 1e-9: s = s_; break
+        else: s = 10.0
+    as_ok = BA[db] * 100 / s >= As - 1e-9
+    return dict(Bx=Bx, By=By, t=tf, ext=ext, A=Bx * By, X=(X0 - _ex[0], X1 + _ex[0]), Y=(Y0 - _ex[1], Y1 + _ex[1]), P=P, Wf=Wf, qmax=qmax, q_g=q_g, qa=qa, ex=ex, ey=ey, otm_ok=otm_ok,
+                d=d, As=As, As_prov=BA[db] * 100 / s, db=db, s=s, v_ok=bool(v_ok), as_ok=bool(as_ok), user=bool(fix),
+                ok=bool(qmax <= 1.33 * qa + 1e-6 and q_g <= qa + 1e-6 and otm_ok and v_ok and as_ok))
+
+
+def bar_counts(lw, cover, curt, dbv, sv, nb, dbb, t=20.0):
+    """(web vertical bars, boundary vertical bars) of one leg — same layout as bars_of"""
+    bars = bars_of(lw, t, cover, curt, dbv, sv, nb, dbb); rows = max(1, nb // 2) if curt == 2 or nb >= 2 else 1
+    return (len(bars) - 2 * rows) * curt, 2 * nb
+
+
+def footing_pile(legs, P_D, P_L, Mx, My, Pa, Pt, D, fc, fy, cover, gamma=2400.0, s=None, e=None, t0=0.60, ext_max=3.0, fix=None):
+    """pile cap (mat on piles) under a wall / lift core: the fewest piles on a rectangular grid (spacing ≥ 3D, edge ≥ 1.5D) ;
+    service pile loads P/n ± My·x/Σx² ± Mx·y/Σy² : gravity ≤ Pa, with lateral ≤ 1.33·Pa, uplift (0.6D − lateral) ≥ −Pt ;
+    the cap first spans the walls + edge, then grows by 0.25 m each side (≤ ext_max) ; thickness from one-way shear at the wall faces,
+    bottom bars from the pile loads outside the wall faces (cantilever) or the panel inside the core (span between walls)"""
+    smin = s or max(3 * D, 0.75); e = e or max(1.5 * D, 0.25)
+    _fx = {k: int(float(v)) for k, v in (fix or {}).items() if k in ("nx", "ny") and v not in (None, "", 0)}     # the user's pile grid (model page): piles along X × along Y
+    xs = [v for g in legs for v in (g["x1"], g["x2"])]; ys = [v for g in legs for v in (g["y1"], g["y2"])]; tm = max(g["t"] for g in legs) / 100.0
+    W0, W1, H0, H1 = min(xs) - tm / 2, max(xs) + tm / 2, min(ys) - tm / 2, max(ys) + tm / 2
+    best = None
+    for k in range(0, int(ext_max / 0.25) + 1):
+        g = k * 0.25; X0, X1, Y0, Y1 = W0 - g, W1 + g, H0 - g, H1 + g          # pile centre lines span (piles under the outer walls first)
+        Bx, By = X1 - X0 + 2 * e, Y1 - Y0 + 2 * e; Wc = Bx * By * t0 * gamma
+        nxm = max(2, int(math.floor((X1 - X0) / smin + 1e-9)) + 1); nym = max(2, int(math.floor((Y1 - Y0) / smin + 1e-9)) + 1)
+        cand = sorted(((nx, ny) for nx in range(2, nxm + 1) for ny in range(2, nym + 1)), key=lambda t: (t[0] * t[1], abs(t[0] - t[1])))
+        if _fx:                                 # fixed count: that grid only, the cap grows until the piles fit at ≥ 3D (then checked as it is)
+            nx_, ny_ = _fx.get("nx"), _fx.get("ny")
+            cand = [(nx, ny) for nx, ny in cand if (nx_ is None or nx == nx_) and (ny_ is None or ny == ny_)]
+            if not cand: continue
+        for nx, ny in cand:
+            px = [X0 + i * (X1 - X0) / (nx - 1) for i in range(nx)]; py = [Y0 + j * (Y1 - Y0) / (ny - 1) for j in range(ny)]
+            piles = [(x, y) for x in px for y in py]; n = len(piles); xc, yc = (X0 + X1) / 2, (Y0 + Y1) / 2
+            Sx = sum((x - xc) ** 2 for x, _ in piles); Sy = sum((y - yc) ** 2 for _, y in piles)
+            dx = max(abs(x - xc) for x, _ in piles); dy = max(abs(y - yc) for _, y in piles)
+            Pg = (P_D + P_L + Wc) / n; dP = abs(My) * dx / max(Sx, 1e-9) + abs(Mx) * dy / max(Sy, 1e-9)
+            Pmax = Pg + dP; Pmin = 0.6 * (P_D + Wc) / n - dP
+            ok = Pg <= Pa + 1e-6 and Pmax <= 1.33 * Pa + 1e-6 and Pmin >= -Pt - 1e-6
+            cur = dict(Bx=Bx, By=By, ext=g + e, X=(X0 - e, X1 + e), Y=(Y0 - e, Y1 + e), piles=[(round(x, 3), round(y, 3)) for x, y in piles], npile=n, nx=nx, ny=ny,
+                       s_pile=round(min((X1 - X0) / (nx - 1), (Y1 - Y0) / (ny - 1)), 3), Pg=Pg, Pmax=Pmax, Pmin=Pmin, Pa=Pa, Pt=Pt, Wf=Wc, P=P_D + P_L + Wc, ok=ok)
+            if best is None or (ok and not best["ok"]) or (not best["ok"] and not ok and Pmax - min(Pmin, 0) < best["Pmax"] - min(best["Pmin"], 0)): best = cur
+            if ok: break
+        if best is not None and (best["ok"] or (_fx and all(best[k_] == v_ for k_, v_ in _fx.items()))): break
+    if best is None:                            # the user's grid never fits within ext_max: the widest cap with it at the minimum spacing
+        nx = _fx.get("nx", 2); ny = _fx.get("ny", 2); X0, X1 = (W0 + W1) / 2 - (nx - 1) * smin / 2, (W0 + W1) / 2 + (nx - 1) * smin / 2; Y0, Y1 = (H0 + H1) / 2 - (ny - 1) * smin / 2, (H0 + H1) / 2 + (ny - 1) * smin / 2
+        X0, X1, Y0, Y1 = min(X0, W0), max(X1, W1), min(Y0, H0), max(Y1, H1); Bx, By = X1 - X0 + 2 * e, Y1 - Y0 + 2 * e; Wc = Bx * By * t0 * gamma
+        piles = [(X0 + i * (X1 - X0) / (nx - 1), Y0 + j * (Y1 - Y0) / (ny - 1)) for i in range(nx) for j in range(ny)]; n = len(piles); xc, yc = (X0 + X1) / 2, (Y0 + Y1) / 2
+        Sx = sum((x - xc) ** 2 for x, _ in piles); Sy = sum((y - yc) ** 2 for _, y in piles); dP = abs(My) * max(abs(x - xc) for x, _ in piles) / max(Sx, 1e-9) + abs(Mx) * max(abs(y - yc) for _, y in piles) / max(Sy, 1e-9)
+        Pg = (P_D + P_L + Wc) / n
+        best = dict(Bx=Bx, By=By, ext=e, X=(X0 - e, X1 + e), Y=(Y0 - e, Y1 + e), piles=[(round(x, 3), round(y, 3)) for x, y in piles], npile=n, nx=nx, ny=ny, s_pile=round(smin, 3),
+                    Pg=Pg, Pmax=Pg + dP, Pmin=0.6 * (P_D + Wc) / n - dP, Pa=Pa, Pt=Pt, Wf=Wc, P=P_D + P_L + Wc, ok=Pg <= Pa and Pg + dP <= 1.33 * Pa and 0.6 * (P_D + Wc) / n - dP >= -Pt)
+    f = best; Pu = 1.4 * max(min(f["Pmax"], 1.33 * Pa), f["Pg"])
+    def sides(dd):                      # factored pile load beyond d of each wall face, and its moment arm about the face, per metre of the cap side
+        out = []
+        for ax, lo, hi, side in ((0, W0, W1, f["By"]), (1, H0, H1, f["Bx"])):
+            for sgn in (-1, 1):
+                face = lo if sgn < 0 else hi
+                pl = [p for p in f["piles"] if (p[ax] - face) * sgn > dd]
+                out.append((Pu * len(pl) / side, sum(Pu * ((p[ax] - face) * sgn) for p in pl) / side))
+        return out
+    fix = {k: float(v) for k, v in (fix or {}).items() if v not in (None, "", 0)}       # the user's cap: t (m), db (mm), s (cm) — checked, not changed
+    tf = t0
+    if fix.get("t"): tf = fix["t"]
+    else:
+        for tf_ in [x / 100.0 for x in range(60, 201, 5)]:
+            d = tf_ * 100 - cover - 1.6
+            if max(v for v, _ in sides(d / 100.0)) <= 0.75 * 0.53 * math.sqrt(fc) * 100 * d: tf = tf_; break
+        else: tf = 2.0
+    v_ok = max(v for v, _ in sides((tf * 100 - cover - 1.6) / 100.0)) <= 0.75 * 0.53 * math.sqrt(fc) * 100 * (tf * 100 - cover - 1.6) + 1e-6
+    Mc = max(m for _, m in sides(0.0)) * 100.0                     # kg-cm per m (cantilever beyond the wall faces)
+    inner = [p for p in f["piles"] if W0 < p[0] < W1 and H0 < p[1] < H1]
+    Lin = max(W1 - W0, H1 - H0) * 100; Mi = (Pu * len(inner) / max((W1 - W0) * (H1 - H0), 1e-9) / 1e4) * Lin ** 2 / 8 * 100 if inner else 0.0   # panel between the core walls
+    Mu = max(Mc, Mi); db = int(fix.get("db") or 16)
+    while True:                                                    # DB16 bottom mesh (≥ @10 cm) ; thicker cap when it is not enough
+        d = tf * 100 - cover - 1.6
+        Rn = Mu / (0.9 * 100 * d * d); rho = 0.85 * fc / fy * (1 - math.sqrt(max(0.0, 1 - 2 * Rn / (0.85 * fc))))
+        As = max(rho * 100 * d, 0.0018 * 100 * tf * 100); sb = None
+        if fix.get("s"): sb = fix["s"]; break
+        for s_ in (30, 25, 20, 15, 12.5, 10):
+            if BA[db] * 100 / s_ >= As - 1e-9: sb = s_; break
+        if sb or tf >= 2.0 or fix.get("t"): sb = sb or 10.0; break
+        tf = round(tf + 0.05, 2)
+    as_ok = BA[db] * 100 / sb >= As - 1e-9
+    f.update(t=tf, d=d, As=As, As_prov=BA[db] * 100 / sb, db=db, s=sb, kind="pile", v_ok=bool(v_ok), as_ok=bool(as_ok), user=bool(fix), qmax=f["Pmax"], q_g=f["Pg"], qa=Pa, otm_ok=f["Pmin"] >= -Pt - 1e-6, A=f["Bx"] * f["By"], ex=0.0, ey=0.0)
+    for k_ in ("Pmax", "Pmin", "qmax", "Pg", "q_g"): f[k_] = float(f[k_])
+    f["ok"] = bool(f["ok"] and v_ok and as_ok); f["otm_ok"] = bool(f["otm_ok"])
+    return f
