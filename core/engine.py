@@ -28,7 +28,7 @@ for _k in ("fc", "fy", "fys", "cover", "cover_slab", "cover_ftg"):
 # project setup window on the 3D page: report header + column height
 for _k, _v in (PAR.get("meta") or {}).items():
     if _k in ("project", "owner", "engineer", "license", "location") and isinstance(_v, str): META[_k] = _v.strip()
-META["rpt_font"] = "mono" if str(PAR.get("rpt_font") or "") == "mono" else "std"
+META["rpt_font"] = "std" if str(PAR.get("rpt_font") or "") == "std" else "mono"          # default: typewriter (Courier)
 META["rpt_logo"] = "none" if str(PAR.get("rpt_logo") or "") == "none" else "stabix"           # header logo of the calculation report (fonts/stabix_logo_hdr.png)        # calculation report font: std (Arial + Noto Sans Thai) / mono (Courier, text-report look)
 if "col_h" in PAR: GEO["col_h"] = float(PAR["col_h"])
 if "ftg_base" in PAR: GEO["ftg_base"] = min(float(PAR["ftg_base"]), -0.6)       # footing base level (m, below floor 0.00) — e.g. from an imported .mgt model (column bases)

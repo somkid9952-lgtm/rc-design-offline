@@ -8,7 +8,7 @@
   "doc": "รายการคำนวณออกแบบโครงสร้าง",
   "date": "27 ธันวาคม 2569",
   "source": "TestSet.dwg (แปลนโครงสร้างชั้น 1, แปลนคานรับหลังคา, แปลนโครงสร้างชั้น 2)",
-  "rpt_font": "std",
+  "rpt_font": "mono",
   "rpt_logo": "stabix",
   "levels_import": {
    "src": "TestSet.dwg",
@@ -128,7 +128,7 @@
     12.0
    ]
   },
-  "model_rev": "20261227213833",
+  "model_rev": "20261227234630",
   "setup_done": true,
   "edits_applied": [
    "แปลน 2 มิติ: ลบคาน F-X6",

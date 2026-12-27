@@ -25,7 +25,7 @@ def _peaks(x, y, a, b, f):
     return j
 
 def _wu_pieces(l, a, b):
-    br = sorted(set([a, b] + [p for (s1, s2, *_r) in l["D"] + l["L"] for p in (s1, s2) if a < p < b] + [p[1] for p in l["sups"]]))
+    br = sorted(set([a, b] + [p for (s1, s2, *_r) in l["D"] + l["L"] for p in (s1, s2) if a < p < b] + [p[1] for p in l["sups"] if a < p[1] < b]))
     out = []
     for x1, x2 in zip(br[:-1], br[1:]):
         if x2 - x1 < 1e-6: continue
@@ -51,6 +51,11 @@ def beam_fbd_fig(line_id, fname):
     l = LN[line_id]; r = RES[line_id]; x = r["x"]; sx = [s[1] for s in l["sups"]]
     fig, axs = plt.subplots(3, 1, figsize=(8.2, 4.1), gridspec_kw=dict(height_ratios=[1.05, 1, 1.1]), sharex=True)
     a, b = x[0], x[-1]
+    live = sorted(q["span_no"] for q in BEAM_SPANS if q["line"] == line_id)          # spans deleted on the page are not drawn
+    if live and (live[0] > 1 or live[-1] < len(sx) - 1):
+        if live[0] > 1: a = sx[live[0] - 1]
+        if live[-1] < len(sx) - 1: b = sx[live[-1]]
+    _in = lambda p_: a - 1e-6 <= p_ <= b + 1e-6
     # ---------------- FBD
     ax = axs[0]; ax.axhline(0, color=INK, lw=1.6)
     pcs = _wu_pieces(l, a, b); wmax = max([p[2] for p in pcs] + [1])
@@ -72,11 +77,14 @@ def beam_fbd_fig(line_id, fname):
     PLd = {round(p[0], 3): p[1] for p in l.get("PL", [])}
     for p in l.get("PD", []):
         Pu = fu(p[1], PLd.get(round(p[0], 3), 0.0))
-        if Pu < 1: continue
+        if Pu < 1 or not _in(p[0]): continue
         ax.annotate("", (p[0], 0.03), (p[0], 0.95), arrowprops=dict(arrowstyle="-|>", color=RED, lw=1.4, mutation_scale=9))
         ax.text(p[0], 0.98, "P=%s" % n0(Pu) + (" (%s)" % p[2] if len(p) > 2 and p[2] else ""), ha="center", va="bottom", fontsize=7, color=RED, weight="bold")
-    for k in range(len(sx) - 1): ax.text((sx[k] + sx[k + 1]) / 2, -0.36, "%.2f" % (sx[k + 1] - sx[k]), ha="center", fontsize=7.2, color=INK)
+    for k in range(len(sx) - 1):
+        if not (_in(sx[k]) and _in(sx[k + 1])): continue
+        ax.text((sx[k] + sx[k + 1]) / 2, -0.36, "%.2f" % (sx[k + 1] - sx[k]), ha="center", fontsize=7.2, color=INK)
     for (sid, p_), j in zip(l["sups"], r["sup_nodes"]):
+        if not _in(p_): continue
         R = r["Vu_max_V_r"][j] - r["Vu_min_V_l"][j]
         Rf = (KD * (r["D"]["V_r"][j] - r["D"]["V_l"][j]) + KL * (r["Lfull"]["V_r"][j] - r["Lfull"]["V_l"][j]))
         tw = max(0.05, min(0.12, 0.012 * (b - a)))
@@ -93,6 +101,7 @@ def beam_fbd_fig(line_id, fname):
         Xe, Ye = _jump(x, r[kk + "_V_l"], r[kk + "_V_r"]); Ye = Ye.copy()
         ax.plot(x[:-1], r[kk + "_V_r"][:-1], color=BLUE, lw=0.6, ls=(0, (3, 2)), alpha=0.6)
     for p_, j in zip(sx, r["sup_nodes"]):
+        if not _in(p_): continue
         vl, vr = r["Vu_min_V_l"][j], r["Vu_max_V_r"][j]
         if j > 0 and abs(vl) > 1: ax.text(p_ - 0.04, vl, n2(vl), fontsize=6.6, ha="right", va="top", color=INK)
         if j < len(x) - 1 and abs(vr) > 1: ax.text(p_ + 0.04, vr, n2(vr), fontsize=6.6, ha="left", va="bottom", color=INK)
@@ -107,9 +116,11 @@ def beam_fbd_fig(line_id, fname):
     ax.plot(x, r["Mu_max"], color=BLUE, lw=0.6, ls=(0, (3, 2)), alpha=0.6); ax.plot(x, Mdn, color=RED, lw=0.6, ls=(0, (3, 2)), alpha=0.6)
     ax.fill_between(x, Mdn, 0, where=Mdn < -1, color=RED, alpha=0.08, lw=0, interpolate=True)
     for k in range(len(sx) - 1):
+        if not (_in(sx[k]) and _in(sx[k + 1])): continue
         j = _peaks(x, r["Mu_max"], sx[k], sx[k + 1], "max")
         if j is not None and r["Mu_max"][j] > 1: ax.text(x[j], r["Mu_max"][j], n2(r["Mu_max"][j]), ha="center", va="bottom", fontsize=7, color=INK)
     for p_, j in zip(sx, r["sup_nodes"]):
+        if not _in(p_): continue
         v = Mdn[j]
         ax.text(p_, v, n2(v) if abs(v) > 1 else "0.00", ha="center", va="top", fontsize=7, color=INK)
     ax.axis("off"); ax.text(1.0, 0.0, "BMD", transform=matplotlib.transforms.blended_transform_factory(ax.transAxes, ax.transData), color=RED, fontsize=9, weight="bold", va="center")

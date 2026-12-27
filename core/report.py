@@ -48,7 +48,7 @@ for _k in ("project", "owner", "engineer", "license", "location"):
 
 CSS = """table.cs{border-collapse:collapse;width:100%;font-size:8pt;line-height:1.2;margin:1px 0 3px}table.cs td,table.cs th{border:none;border-bottom:0.4px solid #e2e2e2;padding:0.6px 4px;text-align:right}table.cs td.l,table.cs th.l{text-align:left}table.cs td.f{color:#1f4fd6}table.cs th{background:#f3f5f8}
 
-@page { size: A4; margin: 30mm 15mm 15mm 18mm; }
+@page { size: A4; margin: 30mm 15mm 26mm 18mm; }   /* bottom = the PDF footer margin (_BOT): body text never runs into the signature block */
 body { font-family: Arial, 'Liberation Sans', 'Noto Sans Thai', sans-serif; font-size: 10.5pt; color:#111; line-height:1.45; }
 .page { page-break-after: always; }
 h1 { font-size: 15pt; color:#0b3c5d; border-bottom: 2px solid #0b3c5d; padding-bottom:3px; margin: 2px 0 8px 0;}
@@ -1524,8 +1524,8 @@ _SIG = ('<div style="text-align:center; line-height:1.55; color:#000; font-size:
 FOOTER = ("""<div style="font-family:@HF@; width:100%; margin:0 15mm 0 18mm; display:flex; justify-content:space-between; align-items:flex-end; -webkit-print-color-adjust:exact;">
 <div style="font-size:6.5pt; color:#777; padding-bottom:0.5mm;">Engineering_Calculation_Report.pdf</div>""" + _SIG + "</div>")
 HEADER, FOOTER = HEADER.replace("@HF@", _HF).replace("@LOGO@", _LOGO), FOOTER.replace("@HF@", _HF)
-_BOT = 25                                           # bottom margin (mm): signature block of the designing engineer on every page
-_PH = round((297 - 27 - _BOT) * 96 / 25.4)          # printable height (CSS px) for the one-member-per-page fitting
+_BOT = 26                                           # bottom margin (mm): signature block of the designing engineer on every page (= @page bottom in the CSS)
+_PH = round((297 - 30 - _BOT) * 96 / 25.4)          # printable height (CSS px) for the one-member-per-page fitting
 if META.get("rpt_font") == "mono": HEADER = HEADER.replace("#0b3c5d", "#000").replace("border-bottom:0.8px solid", "border-bottom:0.4pt solid").replace("#6b7b8c", "#444"); FOOTER = FOOTER.replace("#777", "#000")
 
 from playwright.sync_api import sync_playwright

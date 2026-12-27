@@ -623,6 +623,39 @@ def steel_figs():
 
 # ======================================================================= 2D PLAN LOAD DIAGRAMS
 from matplotlib.collections import PolyCollection, LineCollection
+def swall_plan(ax, ftg=False, lab=True, zo=5.5, pile_b=None):
+    """structural walls / lift cores on a 2D plan: legs filled (wall thickness), lift shaft crossed, wall id ;
+    ftg = True: the wall / lift footing (outline, piles, label size) under them (foundation plan)"""
+    SW_ = globals().get("SWALL") or {}
+    if not SW_.get("on"): return
+    for w_ in SW_.get("walls") or []:
+        lg_ = [q_["leg"] for q_ in SW_["legs"] if q_["leg"]["wall"] == w_["id"]]
+        if not lg_: continue
+        if ftg and w_.get("ftg"):
+            f_ = w_["ftg"]; (x0, x1), (y0, y1) = f_["X"], f_["Y"]
+            ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fc="#eef2f7", ec="#2b3a55", lw=0.9, zorder=3))
+            pb_ = pile_b or LOAD.get("pile_b", 0.26)
+            for (px, py) in (f_.get("piles") or []) if f_.get("kind") == "pile" else []:
+                h_ = pb_ / 2; ax.add_patch(Rectangle((px - h_, py - h_), pb_, pb_, fc="white", ec="#555", lw=0.6, zorder=4))
+                ax.plot([px - h_, px + h_], [py - h_, py + h_], color="#555", lw=0.5, zorder=4); ax.plot([px - h_, px + h_], [py + h_, py - h_], color="#555", lw=0.5, zorder=4)
+            ax.text(x0, y0 - 0.08, "%s , %s %.2f×%.2f×%.2f%s" % ("FL" if w_["kind"] == "core" else "FW", w_["id"], f_["Bx"], f_["By"], f_["t"],
+                    (" ; %d ต้น" % len(f_.get("piles") or [])) if f_.get("kind") == "pile" else ""), fontsize=7.0, weight="bold", color=INK, ha="left", va="bottom", zorder=8)
+        for g_ in lg_:
+            t_ = g_["t"] / 100.0
+            if g_["orient"] == "x": r_ = (min(g_["x1"], g_["x2"]), g_["y1"] - t_ / 2, abs(g_["x2"] - g_["x1"]), t_)
+            else: r_ = (g_["x1"] - t_ / 2, min(g_["y1"], g_["y2"]), t_, abs(g_["y2"] - g_["y1"]))
+            ax.add_patch(Rectangle(r_[:2], r_[2], r_[3], fc="#8d99a6", ec="#263238", lw=0.6, hatch="////" if not ftg else None, zorder=zo))
+        rc_ = w_.get("rec") or {}
+        if w_["kind"] == "core" and rc_.get("Lx"):
+            cx, cy, Lx, Ly = float(rc_["cx"]), float(rc_["cy"]), float(rc_["Lx"]), float(rc_["Ly"])
+            ax.plot([cx - Lx / 2, cx + Lx / 2], [cy - Ly / 2, cy + Ly / 2], color="#607d8b", lw=0.6, zorder=zo - 0.2)
+            ax.plot([cx - Lx / 2, cx + Lx / 2], [cy + Ly / 2, cy - Ly / 2], color="#607d8b", lw=0.6, zorder=zo - 0.2)
+            if lab: ax.text(cx, cy, "%s\nช่องลิฟต์ %.2f×%.2f" % (w_["id"], Lx, Ly), fontsize=6.2, color="#263238", ha="center", va="center", zorder=zo + 1,
+                            bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
+        elif lab:
+            g_ = lg_[0]; ax.text((g_["x1"] + g_["x2"]) / 2, (g_["y1"] + g_["y2"]) / 2, w_["id"], fontsize=6.2, color="#263238", ha="center", va="center", zorder=zo + 1,
+                                 bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.85))
+
 def plan_base(ax, level, slabs=True, title=""):
     xs_all = list(X.values()); ys_all = list(Y.values())
     for k, v in X.items():
@@ -644,6 +677,7 @@ def plan_base(ax, level, slabs=True, title=""):
     for c in COLUMNS:
         b = c["sec"]["b"] / 100
         ax.add_patch(Rectangle((c["x"] - b / 2, c["y"] - b / 2), b, b, fc="#3a3a3a", ec="none", zorder=5))
+    swall_plan(ax)
     ax.set_xlim(EX0 - 1.8, EX1 + 1.8); ax.set_ylim(EY1 + 1.8, EY0 - 1.8); ax.set_aspect("equal")
     ax.set_xticks([]); ax.set_yticks([]); ax.grid(False)
     for sp in ax.spines.values(): sp.set_visible(False)
@@ -1227,20 +1261,21 @@ def model3d(only=None, fname="model3d.png"):
             ax.add_collection3d(FG.Poly3DCollection([[(x1, y1, zs_), (x2, y1, zs_), (x2, y2, zs_), (x1, y2, zs_)]], facecolor=VC.get(z["kind"], VC["plank"]), alpha=0.85,
                                                     edgecolor=(0.3, 0.3, 0.3, 0.5), lw=0.3, zorder=1))
             ax.text((x1 + x2) / 2, (y1 + y2) / 2, ZF + 0.03, z["id"], fontsize=6.5, color="#3f007d", weight="bold", ha="center", zorder=21)
-    for s_ in [x for x in BEAM_SPANS if x["level"] == MID]:
+    _steel_only = only == Rf and bool(SCOPE_ROOF) and ROOF_EDIT.get("type") not in ("flat", "none") and bool(RMEM_)      # steel roof plan: steel members only (no RC beams / columns)
+    for s_ in [x for x in BEAM_SPANS if x["level"] == MID and not _steel_only]:
         l = LN[s_["line"]]; bw = s_["b"] / 200; h = s_["h"] / 100; zt_ = l["z"]
         if l["orient"] == "x": box3(s_["x1"], s_["x2"], l["fixed"] - bw, l["fixed"] + bw, zt_ - h, zt_, VC["mid"], 1, 3)
         else: box3(l["fixed"] - bw, l["fixed"] + bw, s_["x1"], s_["x2"], zt_ - h, zt_, VC["mid"], 1, 3)
         xm, ym = FG.line_xy(l, (s_["x1"] + s_["x2"]) / 2)
         ax.text(xm, ym, zt_ + 0.08, "%s +%.2f" % (s_["group"], zt_), fontsize=6.3, color="#00441b", ha="center", bbox=lab, zorder=20)
     for s_ in BEAM_SPANS:
-        if s_["level"] != Rf: continue
+        if s_["level"] != Rf or _steel_only: continue
         l = LN[s_["line"]]; bw = s_["b"] / 200; h = s_["h"] / 100
         if l["orient"] == "x": box3(s_["x1"], s_["x2"], l["fixed"] - bw, l["fixed"] + bw, ZR - h, ZR, VC["rb"], 1, 3)
         else: box3(l["fixed"] - bw, l["fixed"] + bw, s_["x1"], s_["x2"], ZR - h, ZR, VC["rb"], 1, 3)
         xm, ym = FG.line_xy(l, (s_["x1"] + s_["x2"]) / 2)
         ax.text(xm, ym, ZR + 0.15, s_["group"] if only is None else "%s\n%s-%d" % (s_["group"], s_["line"], s_["span_no"]), fontsize=6.3, color="#08306b", ha="center", bbox=lab, zorder=20)
-    if only == Rf:                                         # roof view: column tops as reference
+    if only == Rf and not _steel_only:                     # roof view: column tops as reference
         for c in COLUMNS:
             if c["upper"]: b = c["sec"]["b"] / 200; box3(c["x"] - b, c["x"] + b, c["y"] - b, c["y"] + b, ZR - 0.6, ZR, VC["col"], 1, 2)
     STEEL_ROOF_ = bool(SCOPE_ROOF) and ROOF_EDIT.get("type") not in ("flat", "none")
@@ -1262,7 +1297,8 @@ def model3d(only=None, fname="model3d.png"):
     ax.set_box_aspect((_w, _d, (7.3 if only is None else 6.0 - ZF) * max(_w, _d) / 15.1), zoom=1.3 if only is None else 1.05)
     ax.view_init(elev=55 if only else 26, azim=-122); ax.set_axis_off()
     ttl = {None: "3D structural model — footings / piles, pedestals, columns, ground beams (orange), RC roof beams (blue), slabs PS (yellow) / S1 (blue), steel roof (brown)",
-           Rf: "Roof level +%.2f — %ssteel roof members (ridge / hips / valleys / rafters / purlins / posts), assumed trusses dashed" % (ZR, "RC roof beams, " if any(x["level"] == Rf for x in BEAM_SPANS) else "")}[only]
+           Rf: "Roof level +%.2f — %ssteel roof members (ridge / hips / valleys / rafters / purlins / posts), assumed trusses dashed" % (ZR, "RC roof beams, " if (any(x["level"] == Rf for x in BEAM_SPANS) and not _steel_only) else "")}[only]
+    if _steel_only: ttl = "Roof level +%.2f — steel roof members only (ridge / hips / valleys / rafters / purlins / posts), assumed trusses dashed" % ZR
     if FLAT and FLAT.get("panels") and not STEEL_ROOF_:
         ttl = {None: "3D structural model — footings, pedestals, columns, ground beams (orange), slabs, flat-slab roof (blue) with drop panels",
                Rf: "Roof level — flat slab panels (t, drop panels) on the columns"}.get(only, ttl)
@@ -1314,6 +1350,7 @@ def plan_floor(fname="model3d_floor.png", lev=None):
     items = [(VC["gb"], "ground beam (mark / line-span)"), (VC["col"], "column"), (VC["ped"], "pedestal only")] + \
             [(VC[k], n) for k, n in (("plank", "PS precast plank"), ("twoway", "S1 cast-in-place two-way"), ("ground", "slab on grade"), ("cant", "cantilever")) if any(z["kind"] == k for z in SLABS)]
     ax.legend(handles=[Patch(fc=c_, ec="#555", lw=0.4, label=n_) for c_, n_ in items], loc="upper center", bbox_to_anchor=(0.5, -0.01), ncol=min(4, len(items)), fontsize=7.5, frameon=False)
+    swall_plan(ax)            # lift core / structural walls on the plan
     ax.set_xlim(EX0 - pad - 0.5, EX1 + pad + 0.5); ax.set_ylim(EY1 + pad + 0.5, EY0 - pad - 0.5); ax.set_aspect("equal"); ax.axis("off")
     ucs2d(ax)
     ax.set_title("Ground-beam level +%.2f — plan: beam marks (mark / line-span) and slab marks" % ZF, fontsize=10, weight="bold", loc="center")
@@ -1371,9 +1408,10 @@ def footing_plan_fig(fname="ftg_plan.png", sizes=False):
             sz_ = "%.2f×%.2f×%.2f" % (f["B"], f.get("L", f["B"]), f.get("t", 0)) + (" ; %d ต้น" % len(f.get("piles") or []) if f["kind"] == "pile" else "") + \
                   ("\n%d-DB%d × %d-DB%d" % (f["n"], f["db"], f.get("ny") or f["n"], f["db"]) if f.get("n") and f.get("db") else "")
             ax.text(min(xs_l), max(ys_l) + 0.06, sz_, fontsize=5.8, color="#2b3a55", ha="left", va="top", zorder=8)
+    swall_plan(ax, ftg=True, pile_b=pb)
     ax.set_xlim(EX0 - pad - 0.5, EX1 + pad + 0.5); ax.set_ylim(EY1 + pad + 0.5, EY0 - pad - 0.5); ax.set_aspect("equal"); ax.axis("off")
     ft_ = sorted(set(f["type"] for f in FOOT))
-    ax.set_title("แปลนฐานราก (FOUNDATION PLAN) — ฐาน %d ตำแหน่ง, ชนิด %s ; ป้าย = ชนิดฐาน , ชนิดตอม่อ ; □ = เสาเข็ม" % (len(FOOT), ", ".join(ft_)), fontsize=9.5, color=INK)
+    ax.set_title("แปลนฐานราก (FOUNDATION PLAN) — ฐาน %d ตำแหน่ง, ชนิด %s ; ป้าย = ชนิดฐาน , ชนิดตอม่อ ; □ = เสาเข็ม" % (len(FOOT), ", ".join(ft_)) + (" ; FL = ฐานแกนลิฟต์/ผนัง" if (globals().get("SWALL") or {}).get("on") else ""), fontsize=9.5, color=INK)
     try:                                              # UCS in the free top-left corner (between the grid bubbles), X right, Y down the sheet as in the model
         ox_, oy_ = EX0 - pad, EY0 - pad; L_ = 0.9
         ax.add_patch(Rectangle((ox_ - 0.09, oy_ - 0.09), 0.18, 0.18, fc="none", ec="#333", lw=0.8, zorder=40))
@@ -1483,6 +1521,7 @@ def slab_transfer_fig():
         y0s = Y.get("2", EY0)
         ax.add_patch(Rectangle((a_, y0s), b_ - a_, run, fc="none", ec="#999", hatch="//", lw=0, zorder=1))
         label((a_ + b_) / 2, y0s + run / 2, "บันได (STAIR)\n%s" % desc, "#555")
+    swall_plan(ax)            # lift core / structural walls on the plan
     ax.set_xlim(EX0 - pad - 0.5, EX1 + pad + 0.5); ax.set_ylim(EY1 + pad + 0.5, EY0 - pad - 0.5); ax.set_aspect("equal"); ax.axis("off")
     ucs2d(ax)
     ax.legend(handles=[Line2D([], [], color="#c00000", lw=0, marker="s", ms=5, label="น้ำหนักบนพื้น (กก./ตร.ม., ค่าลบ = ทิศลง): DL = น้ำหนักพื้นเอง, SDL = น้ำหนักบรรทุกคงที่เพิ่ม, LL = น้ำหนักจร"),
@@ -1511,6 +1550,7 @@ def lat_plan(R, fname, title, col, tag):
         ax.text(c["x"] + v["x"] * sc + 0.1, c["y"] + 0.12, "%s %s\n%s / %s" % (c["id"], tag, "{:,.0f}".format(v["x"]), "{:,.0f}".format(v["y"])), fontsize=6.6, color=col, zorder=5)
     ax.plot(dg["xm"], dg["ym"], "o", ms=9, mfc="white", mec="#c62828", mew=2, zorder=6); ax.text(dg["xm"] + 0.2, dg["ym"] - 0.3, "CM", color="#c62828", fontsize=9, weight="bold")
     ax.plot(dg["xr"], dg["yr"], "s", ms=8, mfc="white", mec="#1565c0", mew=2, zorder=6); ax.text(dg["xr"] + 0.2, dg["yr"] + 0.45, "CR", color="#1565c0", fontsize=9, weight="bold")
+    swall_plan(ax)            # lift core / structural walls on the plan
     ax.set_xlim(EX0 - 1.5, EX1 + 3.5); ax.set_ylim(EY1 + 1.5, EY0 - 1.5); ax.set_aspect("equal"); ax.axis("off")
     fig.text(0.5, 0.97, title, ha="center", fontsize=10.5, weight="bold"); fig.text(0.5, 0.025, "ลูกศรเส้นทึบ = แรงทิศ X · เส้นประ = แรงทิศ Y (กก. ที่หัวเสา) ; CM ศูนย์กลางมวล · CR ศูนย์กลางความแข็งแกร่ง", ha="center", fontsize=8)
     FG.save(fig, fname)
@@ -1701,6 +1741,7 @@ def _base2d(ax, level, title=None, pad=1.7):
         if level != F and not c["upper"]: continue
         b = c["sec"]["b"] / 100; ax.add_patch(Rectangle((c["x"] - b / 2, c["y"] - b / 2), b, b, fc="#6b6b67", ec="#222", lw=0.5, zorder=6))
         ax.text(c["x"] + 0.16, c["y"] + 0.16, c["id"], fontsize=5.8, color="#777", va="top", zorder=6)
+    swall_plan(ax)
     ax.set_xlim(EX0 - pad - 0.5, EX1 + pad + 0.5); ax.set_ylim(EY1 + pad + 0.5, EY0 - pad - 0.5); ax.set_aspect("equal"); ax.axis("off")
     ucs2d(ax)
     if title: ax.set_title(title, fontsize=10, weight="bold")
@@ -2016,6 +2057,7 @@ def plan_sum(fname, title, lev=F):
     items = [("#dcdcdc" if lev == F else "#cfe0f2", "คาน (เบอร์ ก×ล ซม. / แนว-ช่วง)"), ("#333", "เสา (ชนิด, ขนาด ซม.)")] + ([("#2e7d32", "ผนังรับแรงเฉือน / ปล่องลิฟต์")] if SW_LEGS and lev == F else [])
     if lev == F: items += [(VC[k], n) for k, n in (("plank", "PS พื้นสำเร็จทางเดียว"), ("twoway", "S พื้นหล่อในที่"), ("ground", "พื้นวางบนดิน"), ("cant", "พื้นยื่น")) if any(z["kind"] == k for z in SLABS)]
     ax.legend(handles=[Patch(fc=c_, ec="#555", lw=0.4, label=n_) for c_, n_ in items], loc="upper center", bbox_to_anchor=(0.5, -0.01), ncol=min(4, len(items)), fontsize=7.5, frameon=False)
+    swall_plan(ax)            # lift core / structural walls on the plan
     ax.set_xlim(EX0 - pad - 0.5, EX1 + pad + 0.5); ax.set_ylim(EY1 + pad + 0.5, EY0 - pad - 0.5); ax.set_aspect("equal"); ax.axis("off"); ucs2d(ax)
     ax.set_title(title, fontsize=10, weight="bold", loc="center")
     fig.tight_layout(); FG.save(fig, fname)
