@@ -7726,7 +7726,8 @@ function swCoreHTML(id) { const R = M.swall_res || {}, C = (R.cores || {})[id];
     return g ? `<tr><td>แรงแนว ${d.toUpperCase()}</td><td>${f0(D.ME || D.MW || 0)}</td><td>${esc(g.nm)}: ${f0(g.Mu)}</td><td>${f0(g.phiMn)}</td><td class="${g.ok ? 'ok' : 'ng'}">${(g.Mu / Math.max(g.phiMn, 1e-6)).toFixed(2)}</td></tr>` : ''; }).join('');
   return `<div style="margin-top:6px"><b style="font-size:12px">หน้าตัดทั้งแกน (กล่อง/ตัว C) — ผนังตั้งฉากทำหน้าที่ปีก</b>
     <table class="tbl" style="font-size:11px;margin-top:2px"><tr><th></th><th>M ฐาน (ใช้งาน)</th><th>Mu วิกฤต</th><th>φMn</th><th>อัตราส่วน</th></tr>${rows}</table>
-    <p class="note" style="margin:2px 0 0">เหล็กตั้งทุกผืน ${dtBt(C.ver.db)} @${f0(C.ver.s)} ซม. + ขอบ ${C.ver.nb}-${dtBt(C.ver.dbb)} ต่อปลาย · เหล็กตั้งรวม ${(+C.ver.As).toFixed(1)} ตร.ซม. (แยกผืน ${(+C.sep.As).toFixed(1)}) · อัตราส่วน P-M ${(+C.ratio).toFixed(2)} (แยกผืน ${(+C.sep.ratio).toFixed(2)}) · แรงเฉือนยังตรวจรายผืน (ผืนขนานแรง)</p></div>`; }
+    <p class="note" style="margin:2px 0 0">เหล็กตั้งทุกผืน ${dtBt(C.ver.db)} @${f0(C.ver.s)} ซม. + ขอบ ${C.ver.nb}-${dtBt(C.ver.dbb)} ต่อปลาย · เหล็กตั้งรวม ${(+C.ver.As).toFixed(1)} ตร.ซม. (แยกผืน ${(+C.sep.As).toFixed(1)}) · อัตราส่วน P-M ${(+C.ratio).toFixed(2)} (แยกผืน ${(+C.sep.ratio).toFixed(2)}) · แรงเฉือนยังตรวจรายผืน (ผืนขนานแรง)</p>${(() => { const B = C.bix || [], g = B.reduce((a, b) => (!a || b.ratio > a.ratio) ? b : a, null), sg = C.sig || {};
+      return `<p class="note" style="margin:2px 0 0">${g ? `แผ่นดินไหวสองทิศ (100% + 30%): <span class="${B.every(b => b.ok) ? 'ok' : 'ng'}">อัตราส่วน ${(+g.ratio).toFixed(2)}</span> (${esc(g.nm)}) · ` : ''}ขอบผนังพิเศษจาก σ ทั้งแกน: X ${(+sg.x || 0).toFixed(1)}, Y ${(+sg.y || 0).toFixed(1)} ksc เทียบ 0.2f'c ${(+C.sig_lim || 0).toFixed(1)} — ${Math.max(+sg.x || 0, +sg.y || 0) > +C.sig_lim ? 'ต้องมี' : 'ไม่ต้องมี'}</p>`; })()}</div>`; }
 function dtSwGeo(c) { const w = c.w, tm = c.t / 100; let legs = [];
   try { legs = swLegsJ(Object.assign({}, w, {t:c.t})); } catch (e) {}
   return {legs, tm}; }
@@ -11117,7 +11118,7 @@ async function pvOpen(f, save) {
 
 try { window.pvOpen = pvOpen; } catch (e) {}          // test hook
 // ===== ดาวน์โหลดไฟล์ชุดล่าสุด + สถานะ Run สกิล =====
-const BUILD = {"id": "20261227164753-1798364946", "files": [{"name": "Engineering_Calculation_Report.pdf", "label": "รายงานคำนวณ", "url": "files/Engineering_Calculation_Report.pdf", "size": "7.3 MB", "date": "27/12 16:49"}, {"name": "BOQ_and_QTO_Backup_Sheet.xlsx", "label": "BOQ Excel", "url": "files/BOQ_and_QTO_Backup_Sheet.xlsx", "size": "76 KB", "date": "27/12 16:49"}, {"name": "CAD_SketchUp_Files.zip", "label": "DXF + SketchUp", "url": "files/CAD_SketchUp_Files.zip", "size": "145 KB", "date": "27/12 16:49"}, {"name": "Structural_Model_3D.json", "label": "โมเดล JSON", "url": "files/Structural_Model_3D.json", "size": "1.3 MB", "date": "27/12 16:49"}]};
+const BUILD = {"id": "20261227164753-1798375714", "files": [{"name": "Engineering_Calculation_Report.pdf", "label": "รายงานคำนวณ", "url": "files/Engineering_Calculation_Report.pdf", "size": "7.3 MB", "date": "27/12 19:48"}, {"name": "BOQ_and_QTO_Backup_Sheet.xlsx", "label": "BOQ Excel", "url": "files/BOQ_and_QTO_Backup_Sheet.xlsx", "size": "76 KB", "date": "27/12 19:48"}, {"name": "CAD_SketchUp_Files.zip", "label": "DXF + SketchUp", "url": "files/CAD_SketchUp_Files.zip", "size": "145 KB", "date": "27/12 19:48"}, {"name": "Structural_Model_3D.json", "label": "โมเดล JSON", "url": "files/Structural_Model_3D.json", "size": "1.3 MB", "date": "27/12 19:48"}]};
 (function () {
   const g = document.getElementById('dlGrp'); if (!g) return;
   const ic = {pdf:'PDF', xlsx:'XLS', zip:'ZIP', json:'JSON'};

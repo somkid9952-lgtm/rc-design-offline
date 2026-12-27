@@ -102,6 +102,26 @@ def hook_bars(s, D):
     return [best[1], best[2]] if best else None
 
 
+def hook_widen(s, D, end_):
+    """the hooked top bars cannot fit in a support that cannot grow (a wall, or no bar set fits the beam's width): a wider / deeper beam whose
+    own top steel (ρmin, M−) lets more, smaller bars make ldh ≤ the room in the support — b +5 … 40 cm, h +0 / +10 / +20 cm ; None if nothing works"""
+    M = D["MAT"]; fc, fy, cv = M["fc"], M["fy"], M["cover"]
+    ends = [e for e in ((s.get("det") or {}).get("ends") or []) if e and not e.get("ok", True)]
+    if not ends: return None
+    av = min(e["av"] for e in ends); sd = int(s.get("sd") or 6); b0, h0 = int(round(float(s["b"]))), int(round(float(s["h"])))
+    Mn_ = min(float(s.get("Mneg1") or 0), float(s.get("Mneg2") or 0))
+    for h in (h0, h0 + 10, h0 + 20):
+        for b in range(b0 + 5 if h == h0 else b0, 45, 5):
+            d = h - cv - sd / 10.0 - 1.0
+            AsR = max(as_req(Mn_, b, d, fc, fy) * 1.05, max(14.0 / fy, 0.8 * math.sqrt(fc) / fy) * b * d)
+            for db in (12, 16, 20):
+                for n in range(max(2, int(math.ceil(AsR / BAR_A[db] - 1e-9))), 13):
+                    if (b - 2 * cv - 2 * sd / 10.0 - n * db / 10.0) / max(n - 1, 1) < max(2.5, db / 10.0): break
+                    ldh = max(0.075 * fy / math.sqrt(fc) * db / 10.0 * min(AsR / (n * BAR_A[db]), 1.0), 8 * db / 10.0, 15.0)
+                    if ldh <= av + 1e-6: return dict(b=b, h=h, top=[n, db])
+    return None
+
+
 def keep_sec(s, **kw):
     """the span's present section as an edits.sec entry, with the changes kw"""
     st = s.get("stir") or {}; t2 = s.get("top2") or (0, 12); b2 = s.get("bot2") or (0, 12); tor = s.get("tor") or (0, 12)
@@ -162,6 +182,12 @@ def run(maxit=8):
                         E.setdefault("sec", {})[sid] = keep_sec(s, top=hb, top2=[0, 12]); n += 1
                         log.append("คาน %s: เหล็กบน %d-DB%d → %d-DB%d ให้เหล็กงอฉากที่ปลายไม่ต่อเนื่องฝังในที่รองรับได้ (ldh ≤ ความกว้างที่รองรับ − 4 ซม.)" % (sid, s["top"][0], s["top"][1], hb[0], hb[1])); continue
                     sup_ = s.get("sup1") if end_[0] else s.get("sup2")       # ... else a wider support: a girder +5 cm (the column case below)
+                    if str(sup_ or "").startswith("WS:") or (not hb and sup_ not in cols and not any(q_["line"] == sup_ for q_ in spans.values())):     # a wall (cannot grow) → the beam itself grows
+                        hw_ = hook_widen(s, D, end_)
+                        if hw_:
+                            E.setdefault("sec", {})[sid] = keep_sec(s, b=hw_["b"], h=hw_["h"], top=hw_["top"], top2=[0, 12]); n += 1
+                            log.append("คาน %s: %dx%d → %dx%d ซม. เหล็กบน %d-DB%d ให้เหล็กงอฉากฝังในผนัง/ที่รองรับได้ (ldh ≤ ความกว้างที่รองรับ − ระยะหุ้ม)" % (sid, s["b"], s["h"], hw_["b"], hw_["h"], hw_["top"][0], hw_["top"][1]))
+                            continue
                     if sup_ and sup_ not in cols and sup_ != "FREE":
                         Lb = next((L for L in D.get("LINES") or [] if L.get("id") == s["line"]), None); Lg = next((L for L in D.get("LINES") or [] if L.get("id") == sup_), None)
                         at = Lb.get("fixed") if Lb else None

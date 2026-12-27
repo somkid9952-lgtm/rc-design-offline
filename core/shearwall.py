@@ -296,6 +296,46 @@ def core_pm(conc, bars, axis, fc, fy, Es=2.04e6, n=140):
     return out, Pmax, u0
 
 
+def core_contour(conc, bars, Pu, fc, fy, Es=2.04e6, ndir=24, n=60):
+    """moment contour of the section at axial load Pu: for strain gradients at angles θ (0..360°), the capacity vector (φMx, φMy) kg-m
+    (φMx = Σ F·(x − xg) — the moment of a force along x ; φMy = Σ F·(y − yg)) ; returns [(θ of the capacity vector, |φM|)] sorted by angle"""
+    b1 = beta1(fc); ey = fy / Es
+    Ag = sum(a for *_, a in conc); xg = sum(p[0] * p[2] for p in conc) / Ag; yg = sum(p[1] * p[2] for p in conc) / Ag
+    As = sum(a for *_, a in bars); Pmax = 0.80 * 0.65 * (0.85 * fc * (Ag - As) + fy * As)
+    if Pu > Pmax: return []
+    out = []
+    for k in range(ndir):
+        th = 2 * math.pi * k / ndir; ux, uy = math.cos(th), math.sin(th)
+        us = [p[0] * ux + p[1] * uy for p in conc]; top = max(us); D = top - min(us); prev = None
+        for i in range(1, n + 1):
+            c = D * (0.01 + 1.6 * i / n); a = b1 * c; P = Mx = My = 0.0; et = 0.0
+            for (x, y, A), u in zip(conc, us):
+                if top - u <= a: P += 0.85 * fc * A; Mx += 0.85 * fc * A * (x - xg); My += 0.85 * fc * A * (y - yg)
+            for (x, y, A) in bars:
+                dep = top - (x * ux + y * uy); es = 0.003 * (c - dep) / c; fs = max(-fy, min(fy, Es * es))
+                if dep <= a: fs -= 0.85 * fc
+                P += fs * A; Mx += fs * A * (x - xg); My += fs * A * (y - yg); et = max(et, -es)
+            phi = 0.65 if et <= ey else (0.90 if et >= ey + 0.003 else 0.65 + 0.25 * (et - ey) / 0.003)
+            cur = (phi * P, phi * Mx / 100.0, phi * My / 100.0)
+            if prev is not None and (prev[0] - Pu) * (cur[0] - Pu) <= 0 and cur[0] != prev[0]:
+                f = (Pu - prev[0]) / (cur[0] - prev[0]); mx = prev[1] + f * (cur[1] - prev[1]); my = prev[2] + f * (cur[2] - prev[2])
+                out.append((math.atan2(my, mx), math.hypot(mx, my))); break
+            prev = cur
+    return sorted(out)
+
+
+def contour_ok(cont, Mx, My):
+    """demand (Mx, My) inside the moment contour (polar interpolation of the capacity radius at the demand's angle) → (ok, ratio)"""
+    if not cont: return False, 9.99
+    r = math.hypot(Mx, My)
+    if r <= 1e-9: return True, 0.0
+    a = math.atan2(My, Mx); pts = cont + [(cont[0][0] + 2 * math.pi, cont[0][1])]; pts = [(cont[-1][0] - 2 * math.pi, cont[-1][1])] + pts
+    for (a1, r1), (a2, r2) in zip(pts, pts[1:]):
+        if a1 <= a <= a2:
+            R = r1 + (r2 - r1) * (a - a1) / max(a2 - a1, 1e-12); return r <= R + 1e-6, r / max(R, 1e-6)
+    return False, 9.99
+
+
 def core_design(legds, mat, combos, rb=None):
     """legds: design_leg results of one core / wall record (each with F, PD, PL) → vertical bars of the whole section and its P-M checks.
     Total base moment for a force along d: Σ in-plane M of the legs along d + Σ |N| × lever of the legs across d (flange action, 3D frame)"""
@@ -317,6 +357,12 @@ def core_design(legds, mat, combos, rb=None):
             if M <= 0: continue
             cases.append(dict(nm=nm, kind=kd, d=d, Pu=aD * PD + aL * PL, Mu=aX * M))
     if not cases: cases = [dict(nm="1.4D", kind="-", d="x", Pu=1.4 * PD, Mu=0.0)]
+    bix = []                    # seismic in two directions at once (ASCE 7 12.5.3: 100 % + 30 % of the other direction)
+    for (aD, aL, aX, nm, kd) in combos:
+        if kd != "E" or aX <= 0: continue
+        Mx_, My_ = aX * dirs["x"]["ME"], aX * dirs["y"]["ME"]
+        if Mx_ <= 0 and My_ <= 0: continue
+        for fx_, fy_ in ((1.0, 0.3), (0.3, 1.0)): bix.append(dict(nm="%s (%.0f%%X + %.0f%%Y)" % (nm, 100 * fx_, 100 * fy_), Pu=aD * PD + aL * PL, Mx=fx_ * Mx_, My=fy_ * My_))
     curt = max(q["curt"] for q in legds); t = max(q["t"] for q in legds); smax = min(q["smax"] for q in legds); rl_min = max(q["rl_min"] for q in legds)
     abmin = {q["leg"]["id"]: float(q["leg"].get("Ab_min", 0) or 0) for q in legds}
     rb = {k: v for k, v in (rb or {}).items() if v not in (None, "", 0)}
@@ -335,6 +381,13 @@ def core_design(legds, mat, combos, rb=None):
                 m = min(phiMn_at(cur[1], c["Pu"])[0], phiMn_at(cur[-1], c["Pu"])[0])
                 res.append((c, m, Pmax))
         return bb, res, sum(a for _x, _y, a in bars)
+    def biax(bb):
+        conc, bars = core_fibres(legs, bb); out = []; cache = {}
+        for c in bix:
+            k = round(c["Pu"])
+            if k not in cache: cache[k] = core_contour(conc, bars, c["Pu"], fc, fy)
+            ok_, r_ = contour_ok(cache[k], c["Mx"], c["My"]); out.append(dict(c, ok=bool(ok_), ratio=r_))
+        return out
     best = None
     for dbv in ((int(rb["dbv"]),) if rb.get("dbv") else (12, 16)):
         for s in ((float(rb["sv"]),) if rb.get("sv") else SPACINGS):
@@ -345,22 +398,32 @@ def core_design(legds, mat, combos, rb=None):
                 if any(nb * BA[dbb] < v_ - 1e-9 for v_ in abmin.values()): continue
                 bb, res, As = trial(dbv, s, nb, dbb)
                 if all(c["Pu"] <= Pm and m >= c["Mu"] - 1e-6 for c, m, Pm in res):
-                    if best is None or As < best["As"] - 1e-9: best = dict(db=dbv, s=s, nb=nb, dbb=dbb, bb=bb, res=res, As=As)
-                    break
+                    if best is not None and As >= best["As"] - 1e-9: break
+                    bx_ = biax(bb)
+                    if all(q["ok"] for q in bx_): best = dict(db=dbv, s=s, nb=nb, dbb=dbb, bb=bb, res=res, As=As, bix=bx_); break
             if _uv: break
     ok = best is not None
     if best is None:                    # the user's set (kept, reported) or the heaviest set
         dbv, s = (int(rb.get("dbv") or 12), float(rb.get("sv") or 20.0)) if _uv else (16, 10.0)
         nb, dbb = (int(rb.get("nb") or bopts[0][0]), int(rb.get("dbb") or bopts[0][1])) if _uv else (12, 25)
-        bb, res, As = trial(dbv, s, nb, dbb); best = dict(db=dbv, s=s, nb=nb, dbb=dbb, bb=bb, res=res, As=As)
-        ok = all(c["Pu"] <= Pm and m >= c["Mu"] - 1e-6 for c, m, Pm in res)
+        bb, res, As = trial(dbv, s, nb, dbb); best = dict(db=dbv, s=s, nb=nb, dbb=dbb, bb=bb, res=res, As=As, bix=biax(bb))
+        ok = all(c["Pu"] <= Pm and m >= c["Mu"] - 1e-6 for c, m, Pm in res) and all(q["ok"] for q in best["bix"])
     gov = max(best["res"], key=lambda q: (q[0]["Mu"] / max(q[1], 1e-6)) if q[0]["Mu"] > 0 else q[0]["Pu"] / max(q[2], 1e-6))
     ratio = max(((c["Mu"] / max(m, 1e-6)) if c["Mu"] > 0 else c["Pu"] / max(Pm, 1e-6)) for c, m, Pm in best["res"])
+    ratio = max([ratio] + [q["ratio"] for q in best["bix"]])
+    # curve of the governing direction / sense (report) and the extreme-fibre stress σ = Pu/Ag + Mu·c/I of the gross section (18.10.6.3)
+    conc, bars = core_fibres(legs, best["bb"]); Ag = sum(a for *_, a in conc)
+    gd = gov[0]["d"]; cv, _Pm, _u0 = core_pm(conc, bars, gd, fc, fy); sgv = 1 if phiMn_at(cv[1], gov[0]["Pu"])[0] <= phiMn_at(cv[-1], gov[0]["Pu"])[0] else -1
+    sig = {}
+    for d in ("x", "y"):
+        k = 0 if d == "x" else 1; ug = sum(p[k] * p[2] for p in conc) / Ag; I = sum(p[2] * (p[k] - ug) ** 2 for p in conc); cm = max(abs(p[k] - ug) for p in conc)
+        sig[d] = max([c["Pu"] / Ag + c["Mu"] * 100.0 * cm / I for c in cases if c["d"] == d] or [0.0])
     sep_As = sum(q["ver"]["As"] for q in legds); sep_ratio = max(((q["gov"]["case"]["Mu"] / max(q["gov"]["phiMn"], 1e-6)) if q["gov"]["case"]["Mu"] > 0 else 0.0) for q in legds)
     return dict(xc=xc, yc=yc, PD=PD, PL=PL, dirs=dirs, cases=cases, curt=curt, rl=curt * BA[best["db"]] / (t * best["s"]), rl_min=rl_min,
                 ver=dict(db=best["db"], s=best["s"], nb=best["nb"], dbb=best["dbb"], As=best["As"]), bars=best["bb"],
                 res=[dict(nm=c["nm"], d=c["d"], Pu=c["Pu"], Mu=c["Mu"], phiMn=m, ok=bool(c["Pu"] <= Pm and m >= c["Mu"] - 1e-6)) for c, m, Pm in best["res"]],
-                gov=dict(nm=gov[0]["nm"], d=gov[0]["d"], Pu=gov[0]["Pu"], Mu=gov[0]["Mu"], phiMn=gov[1]), ratio=ratio, ok=bool(ok), user=_uv,
+                gov=dict(nm=gov[0]["nm"], d=gov[0]["d"], Pu=gov[0]["Pu"], Mu=gov[0]["Mu"], phiMn=gov[1], sense=sgv), ratio=ratio, ok=bool(ok), user=_uv,
+                curve=[(p[1], p[2]) for p in cv[sgv]], bix=best["bix"], sig=sig, sig_lim=0.2 * fc,
                 sep=dict(As=sep_As, ratio=sep_ratio))
 
 

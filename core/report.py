@@ -1235,6 +1235,14 @@ if SWALL.get("on"):
                   for d_ in ("x", "y") for g_ in [max([r_ for r_ in c_["res"] if r_["d"] == d_] or [dict(nm="-", Pu=c_["PD"], Mu=0.0, phiMn=1.0)], key=lambda r_: r_["Mu"] / max(r_["phiMn"], 1e-6))])
               + "</table><p class='note'>เหล็กตั้งทุกผืน DB%d @%.0f ซม. + ขอบผนัง %d-DB%d ต่อปลาย ; เหล็กตั้งรวม %.1f ตร.ซม. เทียบแยกผืน %.1f ตร.ซม. (%+.0f%%) ; อัตราส่วน P-M %.2f เทียบแยกผืน %.2f — %s</p>" % (
                 c_["ver"]["db"], c_["ver"]["s"], c_["ver"]["nb"], c_["ver"]["dbb"], c_["ver"]["As"], c_["sep"]["As"], 100.0 * (c_["ver"]["As"] / max(c_["sep"]["As"], 1e-9) - 1.0), c_["ratio"], c_["sep"]["ratio"], okt(c_["ok"])))
+            _cs = [r_ for r_ in c_["res"] if r_["d"] == c_["gov"]["d"]]; _g = max(_cs, key=lambda r_: r_["Mu"] / max(r_["phiMn"], 1e-6)) if _cs else None
+            _bx = c_.get("bix") or []; _bg = max(_bx, key=lambda b_: b_["ratio"]) if _bx else None
+            P("<div class='calc'><table class='lay'><tr><td>%s<br><span class='note'>P-M ทั้งแกน แรงแนว %s (ทิศ%s) — จุด: กรณีออกแบบ, แดง = วิกฤต</span></td><td>"
+              "<b>แรงแผ่นดินไหวสองทิศพร้อมกัน</b> (ASCE 7 12.5.3: 100%% ทิศหนึ่ง + 30%% อีกทิศ) ตรวจด้วยเส้นขอบโมเมนต์ของหน้าตัดที่ Pu (24 ทิศของแกนสะเทิน): %s<br>"
+              "<b>ขอบผนังพิเศษ</b> (18.10.6.3) จากหน่วยแรงของทั้งแกน σ = Pu/Ag + Mu·c/I: แนว X %.1f, แนว Y %.1f ksc เทียบ 0.2f'c = %.1f ksc — %s</td></tr></table></div>" % (
+                _svg_pm(dict(curve=c_["curve"], cases=_cs, gov=dict(case=_g))) if _g else "", c_["gov"]["d"].upper(), "บวก" if c_["gov"].get("sense", 1) > 0 else "ลบ",
+                ("%s: Pu %s, Mx %s, My %s กก.-ม. → อัตราส่วน %.2f %s" % (_bg["nm"], n0(_bg["Pu"]), n0(_bg["Mx"]), n0(_bg["My"]), _bg["ratio"], okt(all(b_["ok"] for b_ in _bx)))) if _bg else "ไม่มีแรงแผ่นดินไหว",
+                c_["sig"]["x"], c_["sig"]["y"], c_["sig_lim"], "ต้องมีขอบผนังพิเศษ (ปีกที่ตั้งฉากกับทิศที่เกิน: ตลอดความยาวปีก)" if max(c_["sig"].values()) > c_["sig_lim"] else "ไม่ต้องมี"))
     for w_ in SWALL["walls"]:
         f_ = w_["ftg"]; lg_ = [q_ for q_ in SWALL["legs"] if q_["leg"]["wall"] == w_["id"]]; crit = max(lg_, key=lambda q_: q_["ratio"])
         P("<h2>%s %s</h2><table class='calc'><tr><td class='ck'>แผน / P-M</td><td>%s %s<br><small>P-M ผืน %s (จุด = กรณีน้ำหนัก, แดง = วิกฤต)</small></td></tr>"

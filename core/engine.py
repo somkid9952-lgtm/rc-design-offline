@@ -2940,6 +2940,20 @@ if SW_LEGS:
                     elif c_[0].startswith("ขอบผนังแทนเสา"):
                         c_ = (c_[0], V_["nb"] * _SW.BA[V_["dbb"]] >= float(q_["leg"].get("Ab_min", 0) or 0) - 1e-9, "%d-DB%d = %.2f ≥ %.2f ตร.ซม." % (V_["nb"], V_["dbb"], V_["nb"] * _SW.BA[V_["dbb"]], float(q_["leg"].get("Ab_min", 0) or 0)))
                     ck_.append(c_)
+                if q_["special"]:          # boundary elements from the stress of the whole section (18.10.6.3): σ = Pu/Ag + Mu·c/I of the core
+                    over_ = [d__ for d__, v__ in cd_["sig"].items() if v__ > cd_["sig_lim"]]
+                    if not over_: q_["be"] = None
+                    elif not q_["be"] and any(q_["leg"]["orient"] != d__ for d__ in over_):        # a flange across a direction over the limit: confined over its length
+                        _hd = 12 if V_["dbb"] >= 20 else 9; _sb = max(5.0, math.floor(min(q_["t"] / 3.0, 6 * V_["dbb"] / 10.0, 15.0) / 2.5) * 2.5); _bc = q_["t"] - 2 * _mat["cover"]
+                        _ar = 0.09 * _sb * _bc * _mat["fc"] / _mat.get("fyt", _mat["fy"]); _lg = max(2, math.ceil(_ar / _SW.BA[_hd] - 1e-9))
+                        q_["be"] = dict(L=q_["lw"], db=_hd, s=_sb, legs=_lg, Ash=_lg * _SW.BA[_hd], Ash_req=_ar, sig=max(cd_["sig"].values()))
+                    _bt_ = ("ต้องมี (σ ทั้งแกน %.1f > 0.2f'c = %.1f ksc): ยาว %.0f ซม. ปลอก %s%d %d ขา @%.1f ซม. (Ash %.2f ≥ %.2f ตร.ซม.)" % (
+                                max(cd_["sig"].values()), cd_["sig_lim"], q_["be"]["L"], "RB" if q_["be"]["db"] == 9 else "DB", q_["be"]["db"], q_["be"]["legs"], q_["be"]["s"], q_["be"]["Ash"], q_["be"]["Ash_req"])
+                            if q_["be"] else "ไม่ต้อง (σ ทั้งแกน %.1f ≤ 0.2f'c = %.1f ksc)" % (max(cd_["sig"].values()), cd_["sig_lim"]))
+                    ck_ = [((c_[0], True, _bt_) if c_[0].startswith("ขอบผนังพิเศษ") else c_) for c_ in ck_]
+                if cd_.get("bix"):
+                    _bg = max(cd_["bix"], key=lambda b__: b__["ratio"])
+                    ck_.append(("แรงแผ่นดินไหวสองทิศพร้อมกัน (100%% + 30%%) ทั้งแกน", all(b__["ok"] for b__ in cd_["bix"]), "%s: Pu %.0f กก., Mx %.0f, My %.0f กก.-ม. → อัตราส่วน %.2f" % (_bg["nm"], _bg["Pu"], _bg["Mx"], _bg["My"], _bg["ratio"])))
                 q_["checks"] = ck_; q_["ok"] = all(c_[1] for c_ in ck_)
                 q_["ratio"] = max(cd_["ratio"], q_["Ve"] / max(q_["hor"]["phiVn"], 1e-6)); q_["box"] = w_["id"]
             EDIT_LOG.append("แกน %s ทำงานเป็นหน้าตัดเดียว: เหล็กตั้ง DB%d @%.0f + ขอบ %d-DB%d ทุกผืน ; อัตราส่วน P-M %.2f (แยกผืน %.2f) ; เหล็กตั้งรวม %.1f ตร.ซม. (แยกผืน %.1f)" % (
