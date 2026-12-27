@@ -623,9 +623,18 @@ def steel_figs():
 
 # ======================================================================= 2D PLAN LOAD DIAGRAMS
 from matplotlib.collections import PolyCollection, LineCollection
-def swall_plan(ax, ftg=False, lab=True, zo=5.5, pile_b=None):
+def swall_plan(ax, ftg=False, lab=True, zo=5.5, pile_b=None, pools=True):
     """structural walls / lift cores on a 2D plan: legs filled (wall thickness), lift shaft crossed, wall id ;
     ftg = True: the wall / lift footing (outline, piles, label size) under them (foundation plan)"""
+    if pools and not ftg:                           # swimming pools of the level shown (wall centre lines ± tw/2, water hatched)
+        k_ = int((globals().get("LVT") or {}).get("k", 1) or 1)
+        for p_ in (globals().get("POOLS") or []):
+            if int(p_.get("lev") or 1) != k_: continue
+            (xa, xb), (ya, yb) = p_["x"], p_["y"]; tw_ = float(p_.get("tw", 0.2))
+            ax.add_patch(Rectangle((xa - tw_ / 2, ya - tw_ / 2), xb - xa + tw_, yb - ya + tw_, fc="#9ecae1", ec="#08519c", lw=1.0, alpha=0.45, zorder=zo - 0.5))
+            ax.add_patch(Rectangle((xa + tw_ / 2, ya + tw_ / 2), xb - xa - tw_, yb - ya - tw_, fc="none", ec="#08519c", lw=0.7, hatch=".", alpha=0.45, zorder=zo - 0.4))
+            if lab: ax.text((xa + xb) / 2, (ya + yb) / 2, "สระว่ายน้ำ %s\n%.2f × %.2f ม.%s" % (p_["id"], xb - xa, yb - ya, " (จม)" if p_.get("sunk") else ""), fontsize=6.4, color="#08306b",
+                            ha="center", va="center", zorder=zo + 1, bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85))
     SW_ = globals().get("SWALL") or {}
     if not SW_.get("on"): return
     for w_ in SW_.get("walls") or []:
@@ -677,7 +686,7 @@ def plan_base(ax, level, slabs=True, title=""):
     for c in COLUMNS:
         b = c["sec"]["b"] / 100
         ax.add_patch(Rectangle((c["x"] - b / 2, c["y"] - b / 2), b, b, fc="#3a3a3a", ec="none", zorder=5))
-    swall_plan(ax)
+    swall_plan(ax, pools=(level == F))
     ax.set_xlim(EX0 - 1.8, EX1 + 1.8); ax.set_ylim(EY1 + 1.8, EY0 - 1.8); ax.set_aspect("equal")
     ax.set_xticks([]); ax.set_yticks([]); ax.grid(False)
     for sp in ax.spines.values(): sp.set_visible(False)
@@ -1741,7 +1750,7 @@ def _base2d(ax, level, title=None, pad=1.7):
         if level != F and not c["upper"]: continue
         b = c["sec"]["b"] / 100; ax.add_patch(Rectangle((c["x"] - b / 2, c["y"] - b / 2), b, b, fc="#6b6b67", ec="#222", lw=0.5, zorder=6))
         ax.text(c["x"] + 0.16, c["y"] + 0.16, c["id"], fontsize=5.8, color="#777", va="top", zorder=6)
-    swall_plan(ax)
+    swall_plan(ax, pools=(level == F))
     ax.set_xlim(EX0 - pad - 0.5, EX1 + pad + 0.5); ax.set_ylim(EY1 + pad + 0.5, EY0 - pad - 0.5); ax.set_aspect("equal"); ax.axis("off")
     ucs2d(ax)
     if title: ax.set_title(title, fontsize=10, weight="bold")
@@ -2057,7 +2066,7 @@ def plan_sum(fname, title, lev=F):
     items = [("#dcdcdc" if lev == F else "#cfe0f2", "คาน (เบอร์ ก×ล ซม. / แนว-ช่วง)"), ("#333", "เสา (ชนิด, ขนาด ซม.)")] + ([("#2e7d32", "ผนังรับแรงเฉือน / ปล่องลิฟต์")] if SW_LEGS and lev == F else [])
     if lev == F: items += [(VC[k], n) for k, n in (("plank", "PS พื้นสำเร็จทางเดียว"), ("twoway", "S พื้นหล่อในที่"), ("ground", "พื้นวางบนดิน"), ("cant", "พื้นยื่น")) if any(z["kind"] == k for z in SLABS)]
     ax.legend(handles=[Patch(fc=c_, ec="#555", lw=0.4, label=n_) for c_, n_ in items], loc="upper center", bbox_to_anchor=(0.5, -0.01), ncol=min(4, len(items)), fontsize=7.5, frameon=False)
-    swall_plan(ax)            # lift core / structural walls on the plan
+    swall_plan(ax, pools=(lev == F))            # lift core / structural walls on the plan
     ax.set_xlim(EX0 - pad - 0.5, EX1 + pad + 0.5); ax.set_ylim(EY1 + pad + 0.5, EY0 - pad - 0.5); ax.set_aspect("equal"); ax.axis("off"); ucs2d(ax)
     ax.set_title(title, fontsize=10, weight="bold", loc="center")
     fig.tight_layout(); FG.save(fig, fname)

@@ -525,6 +525,14 @@ def top_mesh(tf, fc, fy, fix=None, Mup=0.0, cover_top=5.0):
     return dict(tdb=db, ts=s, As_t=As, As_t_prov=BA[db] * 100 / s, Mup=Mup, at_ok=bool(BA[db] * 100 / s >= As - 1e-9))
 
 
+def punch_core(Wx, Wy, d, fc):
+    """two-way (punching) shear capacity round a wall group / lift core acting as one column (ACI 22.6.5.2, kg-cm):
+    critical perimeter at d/2 outside the outer faces Wx × Wy (cm) ; returns (bo, φVc)"""
+    bo = 2 * ((Wx + d) + (Wy + d)); beta = max(Wx, Wy) / max(min(Wx, Wy), 1e-9)
+    vc = min(0.53 * (1 + 2 / beta), 0.27 * (40 * d / bo + 2), 1.06) * math.sqrt(fc)
+    return bo, 0.75 * vc * bo * d
+
+
 def footing(legs, P_D, P_L, Mx, My, qa, fc, fy, cover, gamma=2400.0, ext0=0.5, t0=0.40, fix=None):
     """one rectangular footing under a wall / core (plan m) : service P (kg), overturning moments Mx (about the x axis, from forces along y) / My (kg-m, service lateral) ;
     bearing qmax ≤ 1.33qa (lateral) and ≤ qa (gravity), overturning 0.6D: Mr ≥ 1.5·M ; one-way shear and flexure at the wall face ; grows by 0.10 m"""
@@ -555,8 +563,15 @@ def footing(legs, P_D, P_L, Mx, My, qa, fc, fy, cover, gamma=2400.0, ext0=0.5, t
             d = tf_ * 100 - cover - 1.6
             Vu = qu * max(ext * 100 - d, 0.0) * 100.0         # per metre width
             if Vu <= 0.75 * 0.53 * math.sqrt(fc) * 100 * d: tf = max(tf, tf_); break
+    Wx_, Wy_ = (X1 - X0) * 100, (Y1 - Y0) * 100
+    def _pv(tf_):                                    # punching round the whole wall group / core: qu over the cap outside the critical perimeter
+        d_ = tf_ * 100 - cover - 1.6; bo_, ph_ = punch_core(Wx_, Wy_, d_, fc)
+        return bo_, qu * max(Bx * By * 1e4 - (Wx_ + d_) * (Wy_ + d_), 0.0), ph_
+    if not fix.get("t"):
+        while _pv(tf)[1] > _pv(tf)[2] and tf < 1.5: tf = round(tf + 0.05, 2)
     d = tf * 100 - cover - 1.6
     v_ok = qu * max(ext * 100 - d, 0.0) * 100.0 <= 0.75 * 0.53 * math.sqrt(fc) * 100 * d + 1e-6
+    bo_p, Vp_, phVp_ = _pv(tf); p_ok = Vp_ <= phVp_ + 1e-6
     Mu = qu * (ext * 100) ** 2 / 2 * 100.0       # kg-cm per m
     Rn = Mu / (0.9 * 100 * d * d); rho = 0.85 * fc / fy * (1 - math.sqrt(max(0.0, 1 - 2 * Rn / (0.85 * fc))))
     As = max(rho * 100 * d, 0.0018 * 100 * tf * 100)
@@ -568,9 +583,11 @@ def footing(legs, P_D, P_L, Mx, My, qa, fc, fy, cover, gamma=2400.0, ext0=0.5, t
         else: s = 10.0
     as_ok = BA[db] * 100 / s >= As - 1e-9
     TM = top_mesh(tf, fc, fy, fix)
-    return dict(**TM, Bx=Bx, By=By, t=tf, ext=ext, A=Bx * By, X=(X0 - _ex[0], X1 + _ex[0]), Y=(Y0 - _ex[1], Y1 + _ex[1]), P=P, Wf=Wf, qmax=qmax, q_g=q_g, qa=qa, ex=ex, ey=ey, otm_ok=otm_ok,
+    calc = dict(W=(Wx_, Wy_), qu=qu, V1=qu * max(ext * 100 - d, 0.0) * 100.0, phV1=0.75 * 0.53 * math.sqrt(fc) * 100 * d, Mu=Mu, Rn=Rn, rho=rho, Asmin=0.0018 * 100 * tf * 100,
+                bo=bo_p, Vp=Vp_, phVp=phVp_, P_D=P_D, P_L=P_L, Mx=Mx, My=My, fx=fx_, fy=fy_, Pmin0=Pmin)
+    return dict(**TM, calc=calc, p_ok=bool(p_ok), Bx=Bx, By=By, t=tf, ext=ext, A=Bx * By, X=(X0 - _ex[0], X1 + _ex[0]), Y=(Y0 - _ex[1], Y1 + _ex[1]), P=P, Wf=Wf, qmax=qmax, q_g=q_g, qa=qa, ex=ex, ey=ey, otm_ok=otm_ok,
                 d=d, As=As, As_prov=BA[db] * 100 / s, db=db, s=s, v_ok=bool(v_ok), as_ok=bool(as_ok), user=bool(fix),
-                ok=bool(qmax <= 1.33 * qa + 1e-6 and q_g <= qa + 1e-6 and otm_ok and v_ok and as_ok and TM["at_ok"]))
+                ok=bool(qmax <= 1.33 * qa + 1e-6 and q_g <= qa + 1e-6 and otm_ok and v_ok and p_ok and as_ok and TM["at_ok"]))
 
 
 def bar_counts(lw, cover, curt, dbv, sv, nb, dbb, t=20.0):
@@ -636,6 +653,19 @@ def footing_pile(legs, P_D, P_L, Mx, My, Pa, Pt, D, fc, fy, cover, gamma=2400.0,
             d = tf_ * 100 - cover - 1.6
             if max(v for v, _ in sides(d / 100.0)) <= 0.75 * 0.53 * math.sqrt(fc) * 100 * d: tf = tf_; break
         else: tf = 2.0
+    Wx_, Wy_ = (W1 - W0) * 100, (H1 - H0) * 100; Dc = D * 100; cx0, cx1, cy0, cy1 = f["X"][0], f["X"][1], f["Y"][0], f["Y"][1]
+    def _pv(tf_):                    # punching: (1) round the whole core / wall group (piles outside d/2 of the outer faces) ; (2) round the most loaded pile (edge / corner: perimeter to the cap edges)
+        d_ = tf_ * 100 - cover - 1.6; bo_, ph_ = punch_core(Wx_, Wy_, d_, fc); h_ = d_ / 200.0
+        nout = [p for p in f["piles"] if not (W0 - h_ < p[0] < W1 + h_ and H0 - h_ < p[1] < H1 + h_)]
+        r_ = (Dc + d_) / 2.0; bp_ = math.pi * (Dc + d_)
+        for (px, py) in f["piles"]:
+            ex_, ey_ = min(px - cx0, cx1 - px) * 100, min(py - cy0, cy1 - py) * 100
+            if ex_ < r_ and ey_ < r_: bp_ = min(bp_, ex_ + ey_ + math.pi * r_ / 2)                 # corner pile: quarter circle + the two edges
+            elif ex_ < r_ or ey_ < r_: bp_ = min(bp_, 2 * min(ex_, ey_) + math.pi * r_)            # edge pile: half circle + the two edge legs
+        php_ = 0.75 * 1.06 * math.sqrt(fc) * bp_ * d_
+        return dict(bo=bo_, nout=len(nout), Vp=Pu * len(nout), phVp=ph_, bo1=bp_, Vp1=Pu, phVp1=php_, d=d_)
+    if not fix.get("t"):
+        while tf < 2.0 and (_pv(tf)["Vp"] > _pv(tf)["phVp"] or _pv(tf)["Vp1"] > _pv(tf)["phVp1"]): tf = round(tf + 0.05, 2)
     v_ok = max(v for v, _ in sides((tf * 100 - cover - 1.6) / 100.0)) <= 0.75 * 0.53 * math.sqrt(fc) * 100 * (tf * 100 - cover - 1.6) + 1e-6
     Mc = max(m for _, m in sides(0.0)) * 100.0                     # kg-cm per m (cantilever beyond the wall faces)
     inner = [p for p in f["piles"] if W0 < p[0] < W1 and H0 < p[1] < H1]
@@ -651,9 +681,14 @@ def footing_pile(legs, P_D, P_L, Mx, My, Pa, Pt, D, fc, fy, cover, gamma=2400.0,
         if sb or tf >= 2.0 or fix.get("t"): sb = sb or 10.0; break
         tf = round(tf + 0.05, 2)
     as_ok = BA[db] * 100 / sb >= As - 1e-9
+    PV = _pv(tf); p_ok = PV["Vp"] <= PV["phVp"] + 1e-6 and PV["Vp1"] <= PV["phVp1"] + 1e-6
+    _sd = sides(d / 100.0)
+    f["calc"] = dict(W=(Wx_, Wy_), Pu=Pu, V1=max(v for v, _ in _sd), phV1=0.75 * 0.53 * math.sqrt(fc) * 100 * d, Mc=Mc, Mi=Mi, Mu=Mu, Rn=Rn, rho=rho, Asmin=0.0018 * 100 * tf * 100,
+                     n_in=len(inner), Lin=Lin, P_D=P_D, P_L=P_L, Mx=Mx, My=My, smin=smin, e=e, D=D, **PV)
+    f["p_ok"] = bool(p_ok)
     f.update(t=tf, d=d, As=As, As_prov=BA[db] * 100 / sb, db=db, s=sb, kind="pile", v_ok=bool(v_ok), as_ok=bool(as_ok), user=bool(fix), qmax=f["Pmax"], q_g=f["Pg"], qa=Pa, otm_ok=f["Pmin"] >= -Pt - 1e-6, A=f["Bx"] * f["By"], ex=0.0, ey=0.0)
     for k_ in ("Pmax", "Pmin", "qmax", "Pg", "q_g"): f[k_] = float(f[k_])
     _Mup = max(m for _, m in sides(0.0)) * 100.0 * (1.4 * -min(f["Pmin"], 0.0) / max(Pu, 1e-9)) if f["Pmin"] < 0 else 0.0     # piles pulling out: the cap hogs at the wall faces
     TM = top_mesh(tf, fc, fy, fix, _Mup); f.update(TM)
-    f["ok"] = bool(f["ok"] and v_ok and as_ok and TM["at_ok"]); f["otm_ok"] = bool(f["otm_ok"])
+    f["ok"] = bool(f["ok"] and v_ok and p_ok and as_ok and TM["at_ok"]); f["otm_ok"] = bool(f["otm_ok"])
     return f

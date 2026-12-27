@@ -58,6 +58,76 @@ def pool_fig(pr, fname):
     fig.tight_layout(); fig.savefig(os.path.join(FIG, fname), dpi=150); plt.close(fig)
 
 
+def pool_detail_fig(pr, fname):
+    """enlarged details with bar call-outs: A = wall to base junction (both faces, starter bars, PB beam under a sunk pool, water stop) ;
+    B = base slab section (top / bottom bars both ways)"""
+    tw, tb, H = pr["tw"], pr["tb"], pr["H"]; c = pr["cover"] / 100.0
+    WD, BD = pr["WD"]["y"], pr["BD"]; RED, DOT = "#c00000", "#c00000"
+    db = lambda r: r["db"] / 1000.0
+    fig, (ax, bx) = plt.subplots(1, 2, figsize=(9.6, 4.9), gridspec_kw=dict(width_ratios=[1.25, 1]))
+    # ---- A: wall - base junction
+    Lb = 1.05; zt = H
+    ax.add_patch(Rectangle((0, 0), tw, zt, fc="#e6e6e6", ec="#333", lw=0.9))
+    ax.add_patch(Rectangle((0, -tb), Lb, tb, fc="#e6e6e6", ec="#333", lw=0.9))
+    if pr.get("pb"):
+        bb, hb = pr["pb"]; ax.add_patch(Rectangle((tw / 2 - bb / 2, -hb), bb, hb - tb, fc="#d0d0d0", ec="#333", lw=0.9, hatch="//"))
+        ax.text(tw / 2, -hb - 0.04, "คาน PB %d×%d" % (round(bb * 100), round(hb * 100)), ha="center", va="top", fontsize=7.5)
+    ax.plot([Lb, Lb - 0.03, Lb + 0.03, Lb], [-tb - 0.03, -tb / 2 - 0.03, -tb / 2 + 0.03, 0.03], color="#333", lw=0.8)        # break line
+    ax.add_patch(Rectangle((tw / 2 - 0.012, -0.06), 0.024, 0.12, fc="#ffb300", ec="#8d6e00", lw=0.6, zorder=6))               # water stop at the joint
+    xi, xo = tw - c - db(WD["v_in"]) / 2, c + db(WD["v_out"]) / 2
+    zb_, ztp = -tb + c + db(BD["xp"]) / 2, -c - db(BD["xn"]) / 2
+    ax.plot([xi, xi, xi + 0.35], [zt - c, zb_ + 0.025, zb_ + 0.025], color=RED, lw=1.6, zorder=5)                    # inner vertical, hooked into the base
+    ax.plot([xo, xo, xo + 0.35], [zt - c, zb_ + 0.025, zb_ + 0.025], color=RED, lw=1.6, ls=(0, (5, 2)), zorder=5)      # outer vertical
+    ax.plot([xo, xi], [zt - c, zt - c], color=RED, lw=1.2, zorder=5)                                                     # U cap at the wall top
+    ax.plot([xo + 0.01, Lb - 0.02], [ztp, ztp], color=RED, lw=1.6, zorder=5); ax.plot([xo + 0.01, xo + 0.01], [ztp, ztp + 0.30], color=RED, lw=1.6, zorder=5)   # base top bar hooked up into the wall
+    ax.plot([xo + 0.01, Lb - 0.02], [zb_, zb_], color=RED, lw=1.6, zorder=5)                                             # base bottom bar
+    sh = WD["h_in"]["s"]; n = max(2, int((zt - 2 * c) / sh))
+    for i in range(n + 1):
+        z = c + 0.03 + i * (zt - 2 * c - 0.06) / n
+        ax.plot([xi - 0.018], [z], "o", ms=3.2, color=DOT, zorder=6); ax.plot([xo + 0.018], [z], "o", ms=3.2, color=DOT, zorder=6)
+    nb = max(2, int((Lb - tw) / BD["yn"]["s"]))
+    for i in range(nb + 1):
+        x = tw + 0.03 + i * (Lb - tw - 0.1) / nb
+        ax.plot([x], [ztp - 0.018], "o", ms=3.2, color=DOT, zorder=6); ax.plot([x], [zb_ + 0.018], "o", ms=3.2, color=DOT, zorder=6)
+    kw = dict(fontsize=7.6, va="center", arrowprops=dict(arrowstyle="-", lw=0.6, color="#333", shrinkA=0, shrinkB=1), bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="#999", lw=0.5))
+    XT = Lb + 0.12
+    ax.annotate("เหล็กยืนผิวน้ำ %s (งอฉากเข้าพื้น 0.35)" % bar(WD["v_in"]), (xi, zt * 0.78), (XT, zt * 0.92), **kw)
+    ax.annotate("เหล็กยืนผิวนอก %s" % bar(WD["v_out"]), (xo, zt * 0.62), (XT, zt * 0.76), **kw)
+    ax.annotate("เหล็กนอนผิวน้ำ %s" % bar(WD["h_in"]), (xi - 0.018, c + 0.03 + 3 * (zt - 2 * c - 0.06) / n), (XT, zt * 0.60), **kw)
+    ax.annotate("เหล็กนอนผิวนอก %s" % bar(WD["h_out"]), (xo + 0.018, c + 0.03 + 2 * (zt - 2 * c - 0.06) / n), (XT, zt * 0.44), **kw)
+    ax.annotate("พื้นบน (ขอบ) X %s / Y %s" % (bar(BD["xn"]), bar(BD["yn"])), (Lb * 0.7, ztp), (XT, zt * 0.24), **kw)
+    ax.annotate("พื้นล่าง (กลาง) X %s / Y %s" % (bar(BD["xp"]), bar(BD["yp"])), (Lb * 0.8, zb_), (XT, -tb * 0.5 - 0.12), **kw)
+    ax.annotate("Water stop PVC 6\"", (tw / 2, 0.0), (XT, zt * 0.08), **kw)
+    dk = dict(arrowprops=dict(arrowstyle="|-|", lw=0.6, mutation_scale=3, shrinkA=0, shrinkB=0))
+    ax.annotate("", (0, zt + 0.08), (tw, zt + 0.08), **dk); ax.text(tw / 2, zt + 0.1, "tw = %.2f" % tw, ha="center", va="bottom", fontsize=7.5)
+    ax.annotate("", (-0.12, -tb), (-0.12, 0), **dk); ax.text(-0.14, -tb / 2, "tb = %.2f" % tb, ha="right", va="center", fontsize=7.5)
+    ax.annotate("", (-0.12, 0), (-0.12, zt), **dk); ax.text(-0.14, zt / 2, "H = %.2f" % H, ha="right", va="center", fontsize=7.5, rotation=90)
+    ax.text(tw + 0.05, zt - 0.06, "ระยะหุ้ม %.0f ซม." % (c * 100), fontsize=7, color="#555", va="top")
+    ax.set_aspect("equal"); ax.axis("off"); ax.set_xlim(-0.55, XT + 1.25); ax.set_ylim(-(pr["pb"][1] if pr.get("pb") else tb) - 0.25, zt + 0.3)
+    ax.set_title("ดีเทล A — ผนังสระต่อพื้นสระ (ขยาย)", fontsize=9.5, weight="bold", loc="left")
+    # ---- B: base slab section (mid panel), along X
+    L2 = 1.2; bx.add_patch(Rectangle((0, -tb), L2, tb, fc="#e6e6e6", ec="#333", lw=0.9))
+    for xx in (0, L2): bx.plot([xx, xx - 0.03, xx + 0.03, xx], [-tb - 0.03, -tb / 2 - 0.03, -tb / 2 + 0.03, 0.03], color="#333", lw=0.8)
+    zt2, zb2 = -c - db(BD["xn"]) / 2, -tb + c + db(BD["xp"]) / 2
+    bx.plot([0.03, L2 - 0.03], [zt2, zt2], color=RED, lw=1.6); bx.plot([0.03, L2 - 0.03], [zb2, zb2], color=RED, lw=1.6)
+    ny = max(2, int(L2 / BD["yp"]["s"]))
+    for i in range(ny + 1):
+        x = 0.06 + i * (L2 - 0.12) / ny
+        bx.plot([x], [zt2 - 0.018], "o", ms=3.4, color=DOT); bx.plot([x], [zb2 + 0.018], "o", ms=3.4, color=DOT)
+    bx.add_patch(Rectangle((-0.02, 0.0), L2 + 0.04, 0.02, fc="#90caf9", ec="none"))
+    bx.text(L2 / 2, 0.035, "ผิวน้ำ: กันซึม + กระเบื้อง", ha="center", va="bottom", fontsize=7, color="#0d47a1")
+    kw2 = dict(kw); XB = L2 + 0.1
+    bx.annotate("บน แนว X %s" % bar(BD["xn"]), (L2 * 0.35, zt2), (XB, 0.10), **kw2)
+    bx.annotate("บน แนว Y %s" % bar(BD["yn"]), (0.06 + 2 * (L2 - 0.12) / ny, zt2 - 0.018), (XB, -0.02), **kw2)
+    bx.annotate("ล่าง แนว Y %s" % bar(BD["yp"]), (0.06 + 3 * (L2 - 0.12) / ny, zb2 + 0.018), (XB, -tb + 0.02), **kw2)
+    bx.annotate("ล่าง แนว X %s" % bar(BD["xp"]), (L2 * 0.6, zb2), (XB, -tb - 0.10), **kw2)
+    bx.annotate("", (-0.08, -tb), (-0.08, 0), **dk); bx.text(-0.10, -tb / 2, "%.2f" % tb, ha="right", va="center", fontsize=7.5)
+    bx.text(L2 / 2, -tb - 0.12, "ระยะหุ้ม %.0f ซม. ทั้งสองผิว ; เหล็กบนขอบยาว ≥ L/4 จากผิวผนัง" % (c * 100), ha="center", va="top", fontsize=7, color="#555")
+    bx.set_aspect("equal"); bx.axis("off"); bx.set_xlim(-0.35, XB + 0.9); bx.set_ylim(-tb - 0.35, 0.35)
+    bx.set_title("ดีเทล B — พื้นสระ (ขยาย)", fontsize=9.5, weight="bold", loc="left")
+    fig.tight_layout(); fig.savefig(os.path.join(FIG, fname), dpi=170); plt.close(fig)
+
+
 def pool_html(pr, title, img):
     """→ [html of page 1, page 2, page 3]"""
     fname = "cs_pool_%s.png" % pr["id"]
@@ -103,6 +173,9 @@ def pool_html(pr, title, img):
     p2.append("<table class='cs'><tr><th class='l'>แรงเฉือน</th><th>Vu</th><th>φVc = 0.85·0.53√f'c·b·d</th><th></th></tr>" + "".join(
         "<tr><td class='l'>โคนผนังแนว %s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (k.upper(), n0(pr["WD"][k]["Vu"]), n0(pr["WD"][k]["phiVc"]), ok(pr["WD"][k]["Vu"] <= pr["WD"][k]["phiVc"])) for k in ("x", "y")) +
         "<tr><td class='l'>พื้นสระ (ขอบ)</td><td>%s</td><td>%s</td><td>%s</td></tr></table>" % (n0(BD["Vu"]), n0(BD["phiVc"]), ok(BD["Vu"] <= BD["phiVc"])))
+    try:
+        pool_detail_fig(pr, "cs_pooldet_%s.png" % pr["id"]); p2.append(img("cs_pooldet_%s.png" % pr["id"], "100%"))
+    except Exception as er: print("pool detail fig:", er)
     p2.append("<p class='note'>รายละเอียด: Water stop PVC 6\" ที่รอยต่อพื้น-ผนังและรอยต่อหยุดเท ; เหล็กมุมผนังเสริม L ทั้งสองผิวยาว ≥ ld ; ระยะเหล็กไม่เกิน 30 ซม. ; ทดสอบขังน้ำ 24–72 ชม. ก่อนปูกระเบื้อง ; เหล็กผนังยืนยึดเข้าคานรองรับ</p>")
     p3 = ["<h2>%s สระ %s — แผ่นดินไหว (ACI 350.3 Housner) และสรุปการตรวจ</h2>" % (title, pr["id"])]
     if S:

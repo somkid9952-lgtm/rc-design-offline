@@ -46,7 +46,7 @@ fc, fy, fys = MAT["fc"], MAT["fy"], MAT["fys"]
 for _k in ("project", "owner", "engineer", "license", "location"):
     if not META[_k]: META[_k] = "................................"
 
-CSS = """table.cs{border-collapse:collapse;width:100%;font-size:8pt;line-height:1.2;margin:1px 0 3px}table.cs td,table.cs th{border:none;border-bottom:0.4px solid #e2e2e2;padding:0.6px 4px;text-align:right}table.cs td.l,table.cs th.l{text-align:left}table.cs td.f{color:#1f4fd6}table.cs th{background:#f3f5f8}
+CSS = """table.cs{border-collapse:collapse;width:100%;font-size:8.6pt;line-height:1.2;margin:1px 0 3px}table.cs td,table.cs th{border:none;border-bottom:0.4px solid #e2e2e2;padding:0.6px 4px;text-align:right}table.cs td.l,table.cs th.l{text-align:left}table.cs td.f{color:#1f4fd6}table.cs th{background:#f3f5f8}
 
 @page { size: A4; margin: 30mm 15mm 26mm 18mm; }   /* bottom = the PDF footer margin (_BOT): body text never runs into the signature block */
 body { font-family: Arial, 'Liberation Sans', 'Noto Sans Thai', sans-serif; font-size: 10.5pt; color:#111; line-height:1.45; }
@@ -414,8 +414,16 @@ P("<h3>สูตรที่ใช้</h3><div class='calc'>Rn = Mu/(φbd²) ; �
   "ความลึกต่ำสุด (ไม่ตรวจการแอ่นตัว): ช่วงเดี่ยว L/16 , ต่อเนื่องปลายเดียว L/18.5 , ต่อเนื่องสองปลาย L/21</div>")
 endp()
 _MARKS_CS = sorted(set(z["group"] for z in BEAM_SPANS), key=lambda g: (0 if any(z["group"] == g and z["level"] == F for z in BEAM_SPANS) else 1, g))
-for _k, _mk in enumerate(_MARKS_CS):                     # one beam mark per page (scaled to fit one page when needed)
-    page("page fit1"); P(CS.mark_sheet_html(_mk, "5.%d" % (_k + 3), img)); endp()
+import re as _re_cs
+for _k, _mk in enumerate(_MARKS_CS):                     # one beam mark = two pages (readable text): diagrams + design tables, then deflection + sections + elevation
+    _hcs = CS.mark_sheet_html(_mk, "5.%d" % (_k + 3), img); _cut = _hcs.find("<h3><u>Long-term Deflection")
+    if _cut < 0: _cut = _hcs.find("<h3><u>Section Diagram")
+    if _cut > 0:
+        _h2 = _re_cs.search(r"<h2>(.*?)</h2>", _hcs, _re_cs.S); _t2 = _re_cs.sub(r"\s*—.*", "", _h2.group(1)) if _h2 else "คาน %s" % _mk
+        page("page fit1"); P(_hcs[:_cut]); endp()
+        page("page fit1"); P("<h2>%s (ต่อ) — การแอ่นตัว รูปตัด และรูปด้านเหล็กเสริม</h2>" % _t2 + _hcs[_cut:]); endp()
+    else:
+        page("page fit1"); P(_hcs); endp()
 # curved beams (คานโค้ง): one page each — plan, unit-load diagrams along the arc, design and the segment slab
 def _cv_svg(cv):
     g = cv["g"]; pts = g["pts"]; xs = [p_[0] for p_ in pts]; ys = [p_[1] for p_ in pts]
@@ -1308,6 +1316,95 @@ if SWALL.get("on"):
               + "</table>")
     endp()
 
+# ---------------------------------------------------------------- 9D LIFT-CORE / WALL FOOTINGS (shearwall.footing / footing_pile)
+def _svg_wftg(w_):
+    """plan of a wall / lift-core footing: cap, piles (numbered), walls, critical perimeters (punching round the core, d from the faces for one-way shear)"""
+    f_ = w_["ftg"]; c_ = f_.get("calc") or {}; (x0, x1), (y0, y1) = f_["X"], f_["Y"]
+    lg_ = [q_["leg"] for q_ in SWALL["legs"] if q_["leg"]["wall"] == w_["id"]]
+    W_ = 300.0; m_ = 0.55; sc = W_ / (x1 - x0 + 2 * m_); H_ = (y1 - y0 + 2 * m_) * sc
+    X = lambda x: (x - x0 + m_) * sc; Y = lambda y: (y - y0 + m_) * sc
+    o = ["<svg width='%.0f' height='%.0f' style='border:1px solid #ccc;background:#fff'>" % (W_, H_),
+         "<rect x='%.1f' y='%.1f' width='%.1f' height='%.1f' fill='#eef2f7' stroke='#2b3a55' stroke-width='1'/>" % (X(x0), Y(y0), (x1 - x0) * sc, (y1 - y0) * sc)]
+    xs = [v for g in lg_ for v in (g["x1"], g["x2"])]; ys = [v for g in lg_ for v in (g["y1"], g["y2"])]; tm = max(g["t"] for g in lg_) / 100.0
+    W0, W1, H0, H1 = min(xs) - tm / 2, max(xs) + tm / 2, min(ys) - tm / 2, max(ys) + tm / 2; d_ = f_["d"] / 100.0
+    for g in lg_:
+        t_ = g["t"] / 100.0
+        r_ = (min(g["x1"], g["x2"]), g["y1"] - t_ / 2, abs(g["x2"] - g["x1"]), t_) if g["orient"] == "x" else (g["x1"] - t_ / 2, min(g["y1"], g["y2"]), t_, abs(g["y2"] - g["y1"]))
+        o.append("<rect x='%.1f' y='%.1f' width='%.1f' height='%.1f' fill='#8d99a6' stroke='#263238' stroke-width='0.6'/>" % (X(r_[0]), Y(r_[1]), r_[2] * sc, r_[3] * sc))
+    o.append("<rect x='%.1f' y='%.1f' width='%.1f' height='%.1f' fill='none' stroke='#d32f2f' stroke-width='0.8' stroke-dasharray='5 3'/>" % (X(W0 - d_ / 2), Y(H0 - d_ / 2), (W1 - W0 + d_) * sc, (H1 - H0 + d_) * sc))
+    o.append("<rect x='%.1f' y='%.1f' width='%.1f' height='%.1f' fill='none' stroke='#1e88e5' stroke-width='0.7' stroke-dasharray='2 2'/>" % (X(W0 - d_), Y(H0 - d_), (W1 - W0 + 2 * d_) * sc, (H1 - H0 + 2 * d_) * sc))
+    pb_ = (c_.get("D") or LOAD.get("pile_b", 0.26))
+    for k_, (px, py) in enumerate(f_.get("piles") or [] if f_.get("kind") == "pile" else []):
+        o.append("<rect x='%.1f' y='%.1f' width='%.1f' height='%.1f' fill='#fff' stroke='#444' stroke-width='0.7'/><text x='%.1f' y='%.1f' font-size='8' text-anchor='middle'>%d</text>" % (
+            X(px - pb_ / 2), Y(py - pb_ / 2), pb_ * sc, pb_ * sc, X(px), Y(py) + 3, k_ + 1))
+    o.append("<text x='%.1f' y='%.1f' font-size='9' text-anchor='middle'>Bx = %.2f ม.</text>" % (X((x0 + x1) / 2), Y(y1) + 13, f_["Bx"]))
+    o.append("<text x='%.1f' y='%.1f' font-size='9' text-anchor='middle' transform='rotate(-90 %.1f %.1f)'>By = %.2f ม.</text>" % (X(x0) - 8, Y((y0 + y1) / 2), X(x0) - 8, Y((y0 + y1) / 2), f_["By"]))
+    o.append("</svg><br><small>แปลนฐานราก: เทา = ผนัง/แกน · แดงประ = เส้นวิกฤตเฉือนทะลุ (d/2 จากผิวนอกแกน) · น้ำเงินประ = เส้นวิกฤตเฉือนทางเดียว (d จากผิวผนัง)%s</small>" % (" · □ = เสาเข็ม (หมายเลข)" if f_.get("kind") == "pile" else ""))
+    return "".join(o)
+if SWALL.get("on") and any((w_.get("ftg") or {}).get("calc") for w_ in SWALL["walls"]):
+    okt = lambda v: "<span class='ok'>OK</span>" if v else "<span class='ng'>NG</span>"
+    for k_, w_ in enumerate([w_ for w_ in SWALL["walls"] if (w_.get("ftg") or {}).get("calc")]):
+        f_ = w_["ftg"]; c_ = f_["calc"]; cv_ = MAT["cover_ftg"]; fc_ = MAT["fc"]; fy_ = MAT["fy"]; nm_ = "แกนลิฟต์" if w_["kind"] == "core" else "ผนัง"
+        page()
+        if k_ == 0: P("<h1>9D. รายการคำนวณฐานรากแกนลิฟต์ / ผนังรับแรงเฉือน</h1>")
+        P("<h2>ฐานราก%s %s – %s %.2f × %.2f × %.2f ม.</h2>" % (nm_, w_["id"], ("เข็ม %d ต้น" % f_["npile"]) if f_.get("kind") == "pile" else "ฐานแผ่", f_["Bx"], f_["By"], f_["t"]))
+        P("<table class='calc'><tr><td class='ck'>แปลน</td><td>%s</td></tr></table>" % _svg_wftg(w_))
+        Wx_, Wy_ = c_["W"]
+        hd_ = ("น้ำหนักบรรทุกจากผนังทุกผืนของ%s (ใช้งาน): PD = %s กก. ; PL = %s กก. ; โมเมนต์พลิกคว่ำจากแรงด้านข้าง (ใช้งาน) Mx = %s , My = %s กก.-ม.\n"
+               "ขนาดกลุ่มผนัง (ผิวนอก) %.0f × %.0f ซม. ; ฐาน Bx × By × t = %.2f × %.2f × %.2f ม. ; น้ำหนักฐาน Wf = Bx·By·t·γc = %s กก.%s\n"
+               "d = %.0f − %.1f (ระยะหุ้ม) − 1.6 = %.1f ซม. ; f'c = %.0f ksc ; fy = %.0f ksc\n") % (
+               nm_, n0(c_["P_D"]), n0(c_["P_L"]), n0(abs(c_["Mx"])), n0(abs(c_["My"])), Wx_, Wy_, f_["Bx"], f_["By"], f_["t"], n0(f_["Wf"]),
+               (" ; บ่อลิฟต์ลึก %.2f ม. หลังฐาน %+.2f" % (f_["pit"], f_["ztop"])) if f_.get("pit") else "", f_["t"] * 100, cv_, f_["d"], fc_, fy_)
+        if f_.get("kind") == "pile":
+            pl_ = f_["piles"]; xc_ = sum(p[0] for p in pl_) / len(pl_); yc_ = sum(p[1] for p in pl_) / len(pl_)
+            Sx_ = sum((p[0] - xc_) ** 2 for p in pl_); Sy_ = sum((p[1] - yc_) ** 2 for p in pl_)
+            dx_ = max(abs(p[0] - xc_) for p in pl_); dy_ = max(abs(p[1] - yc_) for p in pl_)
+            body = ("[เสาเข็ม] %s ; Pa = %s กก./ต้น ; แรงถอน Pt = %s กก./ต้น ; เข็ม %d ต้น (%d × %d) ระยะ %.2f ม. ≥ 3D = %.2f ม. ; ศูนย์เข็มถึงขอบ ≥ 1.5D = %.2f ม.\n"
+                    "พิกัดเข็ม (ม.): %s\n"
+                    "[แรงต่อเข็ม] P/เข็ม = (PD + PL + Wf)/n = (%s + %s + %s)/%d = %s ≤ Pa = %s กก.  %s\n"
+                    "   ΣX² = %.3f ม.² , ΣY² = %.3f ม.² ; ΔP = My·x,max/ΣX² + Mx·y,max/ΣY² = %s·%.2f/%.3f + %s·%.2f/%.3f = %s กก.\n"
+                    "   รวมแรงด้านข้าง Pmax = %s + %s = %s ≤ 1.33Pa = %s กก.  %s\n"
+                    "   ต่ำสุด Pmin = 0.6(PD + Wf)/n − ΔP = %s ≥ −Pt = −%s กก.  %s\n"
+                    "[แรงประลัยต่อเข็ม] Ru = 1.4·max(min(Pmax, 1.33Pa), P/เข็ม) = %s กก.\n"
+                    "[เฉือนทางเดียว] ที่ระยะ d จากผิวผนัง: Vu = ΣRu ของเข็มที่อยู่นอกเส้นวิกฤต / ความกว้างฐาน = %s กก./ม. ≤ φVc = 0.75·0.53√f'c·100·d = %s กก./ม.  %s\n"
+                    "[เฉือนทะลุรอบแกน] bo = 2[(%.0f + d) + (%.0f + d)] = %.1f ซม. ; เข็มนอกเส้นวิกฤต %d ต้น → Vu = %d × %s = %s ≤ φVc = 0.75·min(0.53(1+2/β), 0.27(αs·d/bo + 2), 1.06)√f'c·bo·d = %s กก.  %s\n"
+                    "[เฉือนทะลุรอบเข็ม] เข็มริม/มุม: bo = %.1f ซม. (ครึ่ง/เสี้ยววงกลมรอบเข็ม + ระยะถึงขอบฐาน) ; Vu = Ru = %s ≤ φVc = 0.75·1.06√f'c·bo·d = %s กก.  %s\n"
+                    "[ดัด — เหล็กล่าง] ยื่นจากผิวผนัง: Mu = ΣRu·(ระยะเข็มถึงผิวผนัง)/ความกว้าง = %s กก.-ม./ม.%s ; ใช้ Mu = %s กก.-ม./ม.\n"
+                    "   Rn = Mu/(0.9·b·d²) = %.2f ksc → ρ = %.5f → As = ρbd = %.2f ; As,min = 0.0018·b·t = %.2f → As,req = %.2f ตร.ซม./ม. ; ใช้ DB%d @%.1f ซม. = %.2f ตร.ซม./ม. 2 ทาง  %s\n") % (
+                    PILE_CAT[LOAD["pile"]]["label"], n0(f_["Pa"]), n0(f_["Pt"]), f_["npile"], f_["nx"], f_["ny"], f_["s_pile"], 3 * c_["D"], c_["e"],
+                    " ; ".join("%d (%.2f, %.2f)" % (i_ + 1, p[0], p[1]) for i_, p in enumerate(pl_)),
+                    n0(c_["P_D"]), n0(c_["P_L"]), n0(f_["Wf"]), f_["npile"], n0(f_["Pg"]), n0(f_["Pa"]), okt(f_["Pg"] <= f_["Pa"] + 1e-6),
+                    Sx_, Sy_, n0(abs(c_["My"])), dx_, Sx_, n0(abs(c_["Mx"])), dy_, Sy_, n0(f_["Pmax"] - f_["Pg"]),
+                    n0(f_["Pg"]), n0(f_["Pmax"] - f_["Pg"]), n0(f_["Pmax"]), n0(1.33 * f_["Pa"]), okt(f_["Pmax"] <= 1.33 * f_["Pa"] + 1e-6),
+                    n0(f_["Pmin"]), n0(f_["Pt"]), okt(f_["Pmin"] >= -f_["Pt"] - 1e-6), n0(c_["Pu"]),
+                    n0(c_["V1"]), n0(c_["phV1"]), okt(c_["V1"] <= c_["phV1"] + 1e-6),
+                    Wx_, Wy_, c_["bo"], c_["nout"], c_["nout"], n0(c_["Pu"]), n0(c_["Vp"]), n0(c_["phVp"]), okt(c_["Vp"] <= c_["phVp"] + 1e-6),
+                    c_["bo1"], n0(c_["Vp1"]), n0(c_["phVp1"]), okt(c_["Vp1"] <= c_["phVp1"] + 1e-6),
+                    n0(c_["Mc"] / 100.0), ((" ; แผ่นในแกน (เข็ม %d ต้นภายใน) Mu = w·L²/8 = %s กก.-ม./ม." % (c_["n_in"], n0(c_["Mi"] / 100.0))) if c_["n_in"] else " ; ไม่มีเข็มภายในแกน (แผ่นในแกนไม่รับแรงเข็ม)"),
+                    n0(c_["Mu"] / 100.0), c_["Rn"], c_["rho"], c_["rho"] * 100 * f_["d"], c_["Asmin"], f_["As"], f_["db"], f_["s"], f_["As_prov"], okt(f_["as_ok"]))
+        else:
+            body = ("[แรงแบกทาน] A = %.2f ตร.ม. ; q,gravity = (PD + PL + Wf)/A = %s ≤ qa = %s กก./ตร.ม.  %s\n"
+                    "   รวมแรงด้านข้าง: ex = My/P = %.3f ม. , ey = Mx/P = %.3f ม. → qmax = %s ≤ 1.33qa = %s กก./ตร.ม.  %s\n"
+                    "[พลิกคว่ำ] 0.6(PD + Wf)·B/2 ≥ 1.5·M ทั้งสองทิศ  %s\n"
+                    "[แรงดันประลัย] qu = 1.4·min(qmax, 1.33qa) = %.3f ksc\n"
+                    "[เฉือนทางเดียว] ที่ระยะ d จากผิวผนัง: Vu = qu·(ยื่น − d)·100 = %s ≤ φVc = 0.75·0.53√f'c·100·d = %s กก./ม.  %s\n"
+                    "[เฉือนทะลุรอบแกน] bo = 2[(%.0f + d) + (%.0f + d)] = %.1f ซม. ; Vu = qu·(A − (Wx+d)(Wy+d)) = %s ≤ φVc = %s กก.  %s\n"
+                    "[ดัด — เหล็กล่าง] Mu = qu·ยื่น²/2 = %s กก.-ม./ม. ; Rn = %.2f ksc → ρ = %.5f ; As,min = 0.0018bt = %.2f → As,req = %.2f ตร.ซม./ม. ; ใช้ DB%d @%.1f ซม. = %.2f  %s\n") % (
+                    f_["A"], n0(f_["q_g"]), n0(f_["qa"]), okt(f_["q_g"] <= f_["qa"] + 1e-6), f_["ex"], f_["ey"], n0(f_["qmax"]), n0(1.33 * f_["qa"]), okt(f_["qmax"] <= 1.33 * f_["qa"] + 1e-6),
+                    okt(f_["otm_ok"]), c_["qu"], n0(c_["V1"]), n0(c_["phV1"]), okt(c_["V1"] <= c_["phV1"] + 1e-6),
+                    Wx_, Wy_, c_["bo"], n0(c_["Vp"]), n0(c_["phVp"]), okt(c_["Vp"] <= c_["phVp"] + 1e-6),
+                    n0(c_["Mu"] / 100.0), c_["Rn"], c_["rho"], c_["Asmin"], f_["As"], f_["db"], f_["s"], f_["As_prov"], okt(f_["as_ok"]))
+        tail_ = ("[เหล็กบน] พื้นบ่อลิฟต์/ฐานแผ่: ตะแกรงสองผิว As ≥ 0.0009·b·t%s = %.2f ตร.ซม./ม. ; ใช้ DB%d @%.1f ซม. = %.2f  %s\n"
+                 "[เหล็กผนัง] เหล็กยืนผนังลงฐานงอฉากรอบเหล็กล่าง ระยะฝัง ≥ ldh ; ผนังบ่อลิฟต์ต่อขึ้นจากฐาน\n"
+                 "<b>สรุป: ฐานราก%s %s %s</b>") % (
+                 (" และรับโมเมนต์จากแรงถอนเข็ม Mup = %s กก.-ม./ม." % n0(f_["Mup"] / 100.0)) if f_.get("Mup") else "", f_["As_t"], f_["tdb"], f_["ts"], f_["As_t_prov"], okt(f_["at_ok"]),
+                 nm_, w_["id"], "<span class='ok'>ผ่านทุกข้อ</span>" if f_["ok"] else "<span class='ng'>ไม่ผ่าน — ดูรายการ NG</span>")
+        P("<div class='calc'>" + hd_ + body + tail_ + "</div>")
+        if f_.get("sump"): P("<p class='note'>บ่อพักน้ำ (sump): %s</p>" % f_["sump"]["txt"])
+        P("<p class='note'>ฐานราก%sคิดน้ำหนักและโมเมนต์จากผนังทุกผืนรวมกัน (แกนทำงานเป็นเสาต้นเดียวบนฐาน) ; รองพื้นทรายหยาบ 5 ซม. + คอนกรีตหยาบ 5 ซม. ; ระยะหุ้มคอนกรีต %.0f ซม.%s</p>" % (
+            nm_, cv_, " ; ตัดหัวเข็มให้ได้ระดับ ฝังเข็มในฐาน 7.5 ซม." if f_.get("kind") == "pile" else ""))
+        endp()
+
 # ---------------------------------------------------------------- 10 QTO
 page()
 P("<h1>10. ตารางสรุปปริมาณงานโครงสร้าง (QTO Summary – ปริมาณสุทธิ)</h1><style>td,th{padding:1px 5px}</style>")
@@ -1444,6 +1541,7 @@ for lv_, h_ in re.findall(r"<h([12])[^>]*>(.*?)</h[12]>", html, re.S):
     t_ = " ".join(_hlT.unescape(re.sub(r"<[^>]+>", "", h_)).split())
     if not t_ or t_ in ("สารบัญ", "สรุปผลการตรวจสอบ") or not t_[:1].isdigit(): continue
     if lv_ == "2" and not re.match(r"^\d+[A-Z]?\.\d+ ", t_): continue                   # sub-sections: only numbered x.y headings
+    if "(ต่อ)" in t_: continue                                                          # continuation page of a member sheet
     if lv_ == "2" and sum(1 for l_, _t in _TOC if l_ == "2" and _t.split(" ")[0].split(".")[0] == t_.split(".")[0]) >= 8: continue
     _TOC.append((lv_, t_))
 html = html.replace("@TOC@", "<table><tr><th class='l'>หัวข้อ</th><th>หน้า</th></tr>" + "".join(
@@ -1460,7 +1558,7 @@ if MONO_RPT:                          # setup window › หัวกระด�
            "td{border:none!important;border-bottom:0.2pt solid #d6d6d6!important}table.calc td{border:none!important}"
            "table.calc td.ck,table.calc td.ch{color:#000!important}"
            ".ok{color:#000!important;font-weight:normal}.ng{color:#000!important;text-decoration:underline}.note{color:#000!important}"
-           ".box{border:0.4pt solid #000!important}.cover .t1{color:#000!important}svg text{font-family:%s}table.cs{font-size:7.6pt}table.calc{font-size:8.6pt}"
+           ".box{border:0.4pt solid #000!important}.cover .t1{color:#000!important}svg text{font-family:%s}table.cs{font-size:8.4pt}table.calc{font-size:8.8pt}"
            "hr{border:none;border-top:0.25pt solid #000}" % (rfonts.MONO, rfonts.MONO))
     html = html.replace("</style>", _MC + "</style>", 1)
 open(P_DIR + "/report.html", "w", encoding="utf-8").write(html)

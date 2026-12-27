@@ -49,7 +49,7 @@ def beam_fbd_fig(line_id, fname):
     Solid = 1.4D+1.7L on all spans (smooth, statically consistent) ; dashed = design envelope (LL pattern) whose
     extreme values are the labels and the values used in the design tables."""
     l = LN[line_id]; r = RES[line_id]; x = r["x"]; sx = [s[1] for s in l["sups"]]
-    fig, axs = plt.subplots(3, 1, figsize=(8.2, 4.1), gridspec_kw=dict(height_ratios=[1.05, 1, 1.1]), sharex=True)
+    fig, axs = plt.subplots(3, 1, figsize=(6.8, 3.9), gridspec_kw=dict(height_ratios=[1.05, 1, 1.1]), sharex=True)        # drawn small, shown page-wide: readable labels
     a, b = x[0], x[-1]
     live = sorted(q["span_no"] for q in BEAM_SPANS if q["line"] == line_id)          # spans deleted on the page are not drawn
     if live and (live[0] > 1 or live[-1] < len(sx) - 1):
@@ -554,13 +554,13 @@ def _spans_sheet(sp, title_no, img, lid, mark):
         H.append(tt)
     else:
         H.append(torsion_table(sp))
-    H.append("<h3><u>Section Diagram</u></h3>" + img(sname, "40%" if mark else "46%"))
+    H.append("<h3><u>Section Diagram</u></h3>" + img(sname, "62%" if mark else "46%"))
     try:                                         # longitudinal elevation of the line holding the governing span (as the page's Design Reinforcement window)
         import beamelev as _BE
         _hl = max([z for z in sp if z["line"] == lid] or sp, key=lambda z: max(abs(z["Mpos"]), abs(min(z["Mneg1"], z["Mneg2"]))))["span_no"]
         ef = "cs_elev_%s.png" % tag
         _wr = _BE.line_fig(dict(globals()), lid, os.path.join(FG.OUT, ef), hl=_hl, title="รูปด้านเหล็กเสริมคาน%s แนว %s (ช่วงวิกฤต %s-%d)" % ((" " + mark) if mark else "", lid, lid, _hl))
-        H.append("<h3><u>Longitudinal Reinforcement</u></h3>" + img(ef, "%.0f%%" % (100 * (_wr or 1.0))) +
+        H.append("<h3><u>Longitudinal Reinforcement</u></h3>" + img(ef, "%.0f%%" % (100 * (min(1.0, max(0.85, _wr or 1.0)) if mark else (_wr or 1.0)))) +
                  "<p class='note' style='margin:0'>แดง = เหล็กหลักต่อเนื่อง (งอ 90° ที่ปลายไม่ต่อเนื่อง) · ส้ม = เหล็กเสริมชั้น 2 (บน L/%d จากศูนย์กลางที่รองรับ, ล่าง 3L/4 กลางช่วง) · เขียว = ปลอก · รูปตัด 1-1 / 3-3 = ริมคาน, 2-2 = กลางคาน (Section Diagram)</p>" % CUT_ALL)
     except Exception as er: print("beam elevation %s:" % lid, er)
     return "\n".join(H)
