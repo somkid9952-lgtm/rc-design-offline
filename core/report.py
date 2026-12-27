@@ -1245,10 +1245,10 @@ if SWALL.get("on"):
                 c_["sig"]["x"], c_["sig"]["y"], c_["sig_lim"], "ต้องมีขอบผนังพิเศษ (ปีกที่ตั้งฉากกับทิศที่เกิน: ตลอดความยาวปีก)" if max(c_["sig"].values()) > c_["sig_lim"] else "ไม่ต้องมี"))
     for w_ in SWALL["walls"]:
         f_ = w_["ftg"]; lg_ = [q_ for q_ in SWALL["legs"] if q_["leg"]["wall"] == w_["id"]]; crit = max(lg_, key=lambda q_: q_["ratio"])
-        P("<h2>%s %s</h2><table class='calc'><tr><td class='ck'>แผน / P-M</td><td>%s %s<br><small>P-M ผืน %s (จุด = กรณีน้ำหนัก, แดง = วิกฤต)</small></td></tr>"
+        P("<h2>%s %s</h2><table class='calc'><tr><td class='ck'>แผน / P-M</td><td>%s %s<br><small>%s</small></td></tr>"
           "<tr><td class='ck'>ฐานราก</td><td>%.2f × %.2f × %.2f ม. ; เหล็กล่าง DB%d @%.1f ซม. 2 ทาง%s ; P = %s กก. (รวมน้ำหนักฐาน) ; Mx / My ใช้งาน (ส่วนแรงเลื่อนตรง — คู่แรงบิดของแกนหักล้างกันในฐานเอง) %s / %s กก.-ม. ; %s ; พลิกคว่ำ/ถอนเข็ม %s %s</td></tr>"
           "<tr><td class='ck'>ตรวจรายผืน</td><td>%s</td></tr></table>" % (
-            "แกนลิฟต์" if w_["kind"] == "core" else "ผนัง", w_["id"], _svg_plan(w_), _svg_pm(crit), crit["leg"]["id"], f_["Bx"], f_["By"], f_["t"], f_["db"], f_["s"], (" ; เหล็กบน DB%d @%.1f ซม. 2 ทาง (As %.2f ≥ %.2f ตร.ซม./ม.%s)" % (f_["tdb"], f_["ts"], f_["As_t_prov"], f_["As_t"], " — แรงถอนเข็ม" if f_.get("Mup") else " — ขั้นต่ำ 0.0009bh ต่อหน้า")) if f_.get("tdb") else "", n0(f_["P"]), n0(w_["Mx"]), n0(w_["My"]),
+            "แกนลิฟต์" if w_["kind"] == "core" else "ผนัง", w_["id"], _svg_plan(w_), ("" if crit.get("box") else _svg_pm(crit)), ("P-M ทั้งแกน: ดูหัวข้อหน้าตัดเดียว (กล่อง / ตัว C) ด้านบน" if crit.get("box") else "P-M ผืน %s (จุด = กรณีน้ำหนัก, แดง = วิกฤต)" % crit["leg"]["id"]), f_["Bx"], f_["By"], f_["t"], f_["db"], f_["s"], (" ; เหล็กบน DB%d @%.1f ซม. 2 ทาง (As %.2f ≥ %.2f ตร.ซม./ม.%s)" % (f_["tdb"], f_["ts"], f_["As_t_prov"], f_["As_t"], " — แรงถอนเข็ม" if f_.get("Mup") else " — ขั้นต่ำ 0.0009bh ต่อหน้า")) if f_.get("tdb") else "", n0(f_["P"]), n0(w_["Mx"]), n0(w_["My"]),
             (("ฐานเข็ม %d ต้น (%s) ระยะ %.2f ม. ; ต่อต้น: แรงโน้มถ่วง %s ≤ Pa %s ; รวมแรงด้านข้าง %s ≤ 1.33Pa %s ; ต่ำสุด %s ≥ −%s กก. (ถอนได้ 25%% Pa — สมมติ ให้ตรวจกับผลทดสอบเข็ม)" % (
                 f_["npile"], PILE_CAT[LOAD["pile"]]["label"], f_["s_pile"], n0(f_["Pg"]), n0(f_["Pa"]), n0(f_["Pmax"]), n0(1.33 * f_["Pa"]), n0(f_["Pmin"]), n0(f_["Pt"])))
              if f_.get("kind") == "pile" else "qmax %s ≤ 1.33qa %s กก./ตร.ม." % (n0(f_["qmax"]), n0(1.33 * f_["qa"])))
