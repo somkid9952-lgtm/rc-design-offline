@@ -128,7 +128,7 @@
     12.0
    ]
   },
-  "model_rev": "20261227135011",
+  "model_rev": "20261227164753",
   "setup_done": false,
   "edits_applied": [
    "แปลน 2 มิติ: ลบคาน F-X6",
@@ -66498,6 +66498,7 @@
    "Fv": 960.0,
    "col_shape": "square",
    "col_min": false,
+   "core_box": false,
    "stub": {},
    "analysis": "frame",
    "steel_method": "ASD",
@@ -103128,7 +103129,9 @@
      "nb": 2,
      "dbb": 16
     },
-    "user": false
+    "user": false,
+    "box": null,
+    "sep_ratio": 0.031
    },
    {
     "id": "LIFT1-S",
@@ -103203,7 +103206,9 @@
      "nb": 2,
      "dbb": 16
     },
-    "user": false
+    "user": false,
+    "box": null,
+    "sep_ratio": 0.031
    },
    {
     "id": "LIFT1-E",
@@ -103273,7 +103278,9 @@
      "nb": 2,
      "dbb": 12
     },
-    "user": false
+    "user": false,
+    "box": null,
+    "sep_ratio": 0.031
    },
    {
     "id": "LIFT1-W",
@@ -103348,7 +103355,9 @@
      "nb": 2,
      "dbb": 16
     },
-    "user": false
+    "user": false,
+    "box": null,
+    "sep_ratio": 0.031
    }
   ],
   "roofs": {
@@ -103418,6 +103427,8 @@
     "warn": "ยังไม่ได้ระบุน้ำหนักห่วงยก (hook) ใต้พื้นหลังคาลิฟต์ — ขอค่าจากผู้ผลิตลิฟต์ (ลิฟต์โดยสารทั่วไปราว 2,000–3,000 กก.) แล้วใส่ในหน้าต่างหลังคาลิฟต์"
    }
   },
+  "box": false,
+  "cores": {},
   "walls": [
    {
     "id": "LIFT1",

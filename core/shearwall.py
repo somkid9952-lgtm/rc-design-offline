@@ -247,6 +247,123 @@ def design_leg(leg, F, mat, special, nst, hw_m, Pd_top=0.0, Pl_top=0.0, combos=(
                 ratio=max(ratio_pm, Ve / max(hor["phiVn"], 1e-6)), sig=sig, be=be, checks=chk, ok=all(c[1] for c in chk), user=bool(rb))
 
 
+# ---------------------------------------------------------------- lift core / walls of one record acting as ONE section (box, or C with a door side)
+#   par.core_box = true : the core's vertical bars are designed for the core's total overturning moment about each axis (the webs parallel
+#   to the force + the flanges across it, ACI 318-19 18.10.5.2 / R11.2.4 — the legs of a monolithic core work together) ; the shear stays
+#   with the webs parallel to the force (leg by leg, design_leg). The 3D frame already joins the legs at the corners (rigid arms), so the
+#   stiffness / force distribution does not change — only the strength design of the vertical bars.
+def core_fibres(legs, bars_by_leg, du=2.0):
+    """concrete strips [(x, y, A cm2)] and bars [(x, y, A)] of the legs (plan m → cm) ; bars_by_leg {leg id: bars_of list (x from the leg's start)}"""
+    conc, bars = [], []
+    for g in legs:
+        t = float(g["t"]); lw = g["lw"] * 100.0; n = max(1, int(math.ceil(lw / du))); d = lw / n
+        x0, y0 = g["x1"] * 100.0, g["y1"] * 100.0; ux, uy = (1.0, 0.0) if g["orient"] == "x" else (0.0, 1.0)
+        if g["orient"] == "x": x0 = min(g["x1"], g["x2"]) * 100.0
+        else: y0 = min(g["y1"], g["y2"]) * 100.0
+        nt = max(1, int(math.ceil(t / du))); dt = t / nt; vx, vy = -uy, ux          # across the thickness too (a flange bends about its own weak axis inside the core)
+        for i in range(n):
+            for j in range(nt):
+                s_ = (i + 0.5) * d; w_ = -t / 2 + (j + 0.5) * dt
+                conc.append((x0 + ux * s_ + vx * w_, y0 + uy * s_ + vy * w_, d * dt))
+        for (s_, A) in bars_by_leg.get(g["id"], []):
+            bars.append((x0 + ux * s_, y0 + uy * s_, A))
+    return conc, bars
+
+
+def core_pm(conc, bars, axis, fc, fy, Es=2.04e6, n=140):
+    """φPn–φMn curve (kg, kg-m) of the core section bending with the force along `axis` ("x": strain varies with x, moment about the
+    y axis through the gross centroid) for compression on the + side (sense +1) and on the − side (sense −1) ; returns {+1: curve, −1: curve}, Pmax"""
+    b1 = beta1(fc); ey = fy / Es; k = 0 if axis == "x" else 1
+    Ag = sum(a for *_, a in conc); As = sum(a for *_, a in bars); u0 = sum(p[k] * p[2] for p in conc) / max(Ag, 1e-9)
+    P0 = 0.85 * fc * (Ag - As) + fy * As; Pmax = 0.80 * 0.65 * P0
+    lo = min(p[k] for p in conc); hi = max(p[k] for p in conc); D = hi - lo
+    out = {}
+    for sg in (1, -1):
+        top = hi if sg > 0 else lo; pts = []
+        for i in range(1, n + 1):
+            c = D * (0.01 + 1.6 * i / n); a = b1 * c; P = M = 0.0; et = 0.0
+            for (x, y, A) in conc:
+                dep = (top - (x, y)[k]) * sg
+                if dep <= a: P += 0.85 * fc * A; M += 0.85 * fc * A * ((x, y)[k] - u0) * sg
+            for (x, y, A) in bars:
+                dep = (top - (x, y)[k]) * sg; es = 0.003 * (c - dep) / c; fs = max(-fy, min(fy, Es * es))
+                if dep <= a: fs -= 0.85 * fc
+                P += fs * A; M += fs * A * ((x, y)[k] - u0) * sg; et = max(et, -es)
+            phi = 0.65 if et <= ey else (0.90 if et >= ey + 0.003 else 0.65 + 0.25 * (et - ey) / 0.003)
+            pts.append((c, min(phi * P, Pmax), phi * M / 100.0, phi))
+        pts.append((0.0, -0.9 * fy * As, 0.0, 0.9))
+        out[sg] = sorted(pts, key=lambda p: p[1])
+    return out, Pmax, u0
+
+
+def core_design(legds, mat, combos, rb=None):
+    """legds: design_leg results of one core / wall record (each with F, PD, PL) → vertical bars of the whole section and its P-M checks.
+    Total base moment for a force along d: Σ in-plane M of the legs along d + Σ |N| × lever of the legs across d (flange action, 3D frame)"""
+    fc, fy, cov = mat["fc"], mat["fy"], mat["cover"]; legs = [q["leg"] for q in legds]
+    A_ = {q["leg"]["id"]: q["leg"]["lw"] * q["t"] for q in legds}; At = sum(A_.values()) or 1.0
+    xc = sum(((q["leg"]["x1"] + q["leg"]["x2"]) / 2) * A_[q["leg"]["id"]] for q in legds) / At; yc = sum(((q["leg"]["y1"] + q["leg"]["y2"]) / 2) * A_[q["leg"]["id"]] for q in legds) / At
+    PD = sum(q["PD"] for q in legds); PL = sum(q["PL"] for q in legds)
+    dirs = {}
+    for d in ("x", "y"):
+        par_ = [q for q in legds if q["leg"]["orient"] == d]; per_ = [q for q in legds if q["leg"]["orient"] != d]
+        lev = lambda q: abs(((q["leg"]["x1"] + q["leg"]["x2"]) / 2 - xc) if d == "x" else ((q["leg"]["y1"] + q["leg"]["y2"]) / 2 - yc))
+        dirs[d] = dict(ME=sum(q["F"]["ME"] for q in par_) + sum(abs(float(q["F"].get("NE", 0) or 0)) * lev(q) for q in per_),
+                       MW=sum(q["F"]["MW"] for q in par_) + sum(abs(float(q["F"].get("NW", 0) or 0)) * lev(q) for q in per_),
+                       VE=sum(q["F"]["VE"] for q in par_), VW=sum(q["F"]["VW"] for q in par_))
+    cases = []
+    for d in ("x", "y"):
+        for (aD, aL, aX, nm, kd) in combos:
+            M = dirs[d]["ME" if kd == "E" else "MW"]
+            if M <= 0: continue
+            cases.append(dict(nm=nm, kind=kd, d=d, Pu=aD * PD + aL * PL, Mu=aX * M))
+    if not cases: cases = [dict(nm="1.4D", kind="-", d="x", Pu=1.4 * PD, Mu=0.0)]
+    curt = max(q["curt"] for q in legds); t = max(q["t"] for q in legds); smax = min(q["smax"] for q in legds); rl_min = max(q["rl_min"] for q in legds)
+    abmin = {q["leg"]["id"]: float(q["leg"].get("Ab_min", 0) or 0) for q in legds}
+    rb = {k: v for k, v in (rb or {}).items() if v not in (None, "", 0)}
+    _uv = any(rb.get(k) for k in ("dbv", "sv", "nb", "dbb"))
+    bopts = [(2, 12), (2, 16), (4, 16), (4, 20), (6, 20), (8, 20), (6, 25), (8, 25), (10, 25), (12, 25)]
+    if rb.get("nb") and rb.get("dbb"): bopts = [(int(rb["nb"]), int(rb["dbb"]))]
+    elif rb.get("nb"): bopts = [(int(rb["nb"]), d_) for d_ in (12, 16, 20, 25)]
+    elif rb.get("dbb"): bopts = [(n_, int(rb["dbb"])) for n_ in (2, 4, 6, 8, 10, 12)]
+    def trial(dbv, s, nb, dbb):
+        bb = {q["leg"]["id"]: bars_of(q["lw"], q["t"], cov, q["curt"], dbv, s, nb, dbb) for q in legds}
+        conc, bars = core_fibres(legs, bb)
+        res = []
+        for d in ("x", "y"):
+            cur, Pmax, _u0 = core_pm(conc, bars, d, fc, fy)
+            for c in [c for c in cases if c["d"] == d]:
+                m = min(phiMn_at(cur[1], c["Pu"])[0], phiMn_at(cur[-1], c["Pu"])[0])
+                res.append((c, m, Pmax))
+        return bb, res, sum(a for _x, _y, a in bars)
+    best = None
+    for dbv in ((int(rb["dbv"]),) if rb.get("dbv") else (12, 16)):
+        for s in ((float(rb["sv"]),) if rb.get("sv") else SPACINGS):
+            if s > smax + 1e-9 and not rb.get("sv"): continue
+            if curt * BA[dbv] / (t * s) < rl_min - 1e-12 and not _uv: continue
+            for nb, dbb in bopts:
+                if curt == 1 and nb > 2 and nb % 2: continue
+                if any(nb * BA[dbb] < v_ - 1e-9 for v_ in abmin.values()): continue
+                bb, res, As = trial(dbv, s, nb, dbb)
+                if all(c["Pu"] <= Pm and m >= c["Mu"] - 1e-6 for c, m, Pm in res):
+                    if best is None or As < best["As"] - 1e-9: best = dict(db=dbv, s=s, nb=nb, dbb=dbb, bb=bb, res=res, As=As)
+                    break
+            if _uv: break
+    ok = best is not None
+    if best is None:                    # the user's set (kept, reported) or the heaviest set
+        dbv, s = (int(rb.get("dbv") or 12), float(rb.get("sv") or 20.0)) if _uv else (16, 10.0)
+        nb, dbb = (int(rb.get("nb") or bopts[0][0]), int(rb.get("dbb") or bopts[0][1])) if _uv else (12, 25)
+        bb, res, As = trial(dbv, s, nb, dbb); best = dict(db=dbv, s=s, nb=nb, dbb=dbb, bb=bb, res=res, As=As)
+        ok = all(c["Pu"] <= Pm and m >= c["Mu"] - 1e-6 for c, m, Pm in res)
+    gov = max(best["res"], key=lambda q: (q[0]["Mu"] / max(q[1], 1e-6)) if q[0]["Mu"] > 0 else q[0]["Pu"] / max(q[2], 1e-6))
+    ratio = max(((c["Mu"] / max(m, 1e-6)) if c["Mu"] > 0 else c["Pu"] / max(Pm, 1e-6)) for c, m, Pm in best["res"])
+    sep_As = sum(q["ver"]["As"] for q in legds); sep_ratio = max(((q["gov"]["case"]["Mu"] / max(q["gov"]["phiMn"], 1e-6)) if q["gov"]["case"]["Mu"] > 0 else 0.0) for q in legds)
+    return dict(xc=xc, yc=yc, PD=PD, PL=PL, dirs=dirs, cases=cases, curt=curt, rl=curt * BA[best["db"]] / (t * best["s"]), rl_min=rl_min,
+                ver=dict(db=best["db"], s=best["s"], nb=best["nb"], dbb=best["dbb"], As=best["As"]), bars=best["bb"],
+                res=[dict(nm=c["nm"], d=c["d"], Pu=c["Pu"], Mu=c["Mu"], phiMn=m, ok=bool(c["Pu"] <= Pm and m >= c["Mu"] - 1e-6)) for c, m, Pm in best["res"]],
+                gov=dict(nm=gov[0]["nm"], d=gov[0]["d"], Pu=gov[0]["Pu"], Mu=gov[0]["Mu"], phiMn=gov[1]), ratio=ratio, ok=bool(ok), user=_uv,
+                sep=dict(As=sep_As, ratio=sep_ratio))
+
+
 def pit_wall(h, t, curt, db, s, fc, fy, q=1000.0, gs=1800.0, gw=True, cover=4.0):
     """lift-pit wall below the ground floor (pit floor → ground floor, height h m): soil at rest K0 = 0.5 on (γ'·z + q) plus water to the ground
     surface when gw (Thai sites: high water table) ; the wall spans from the pit floor (fixed) to the ground-floor slab — taken simply supported

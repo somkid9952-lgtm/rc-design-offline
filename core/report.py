@@ -1221,8 +1221,20 @@ if SWALL.get("on"):
     P("<table class='cs'><tr><th>ผืน</th><th>lw × t (ม. × ซม.)</th><th>VE / ME ฐาน (กก. / กก.-ม.)</th><th>เหล็กตั้ง + ขอบ</th><th>เหล็กนอน</th><th>Ve / φVn (กก.)</th><th>Pu / Mu / φMn</th><th>ขอบผนังพิเศษ</th><th>อัตราส่วน</th><th></th></tr>" + "".join(
         "<tr><td>%s</td><td>%.2f × %.0f</td><td>%s / %s</td><td>%s%d @%.0f %s + %d-%s%d/ปลาย</td><td>%s%d @%.0f</td><td>%s / %s</td><td>%s / %s / %s</td><td class='l'>%s</td><td>%.2f</td><td>%s</td></tr>" % (
             q_["leg"]["id"] + (" *" if q_.get("user") else ""), q_["leg"]["lw"], q_["t"], n0(q_["F"]["VE"]), n0(q_["F"]["ME"]), "DB", q_["ver"]["db"], q_["ver"]["s"], "2 แผง" if q_["curt"] == 2 else "1 แผง", q_["ver"]["nb"], "DB", q_["ver"]["dbb"],
-            "RB" if q_["hor"]["db"] == 9 else "DB", q_["hor"]["db"], q_["hor"]["s"], n0(q_["Ve"]), n0(q_["hor"]["phiVn"]), n0(q_["gov"]["case"]["Pu"]), n0(q_["gov"]["case"]["Mu"]), n0(q_["gov"]["phiMn"]),
+            "RB" if q_["hor"]["db"] == 9 else "DB", q_["hor"]["db"], q_["hor"]["s"], n0(q_["Ve"]), n0(q_["hor"]["phiVn"]), *((n0(q_["gov"]["case"]["Pu"]), n0(q_["gov"]["case"]["Mu"]), n0(q_["gov"]["phiMn"])) if not q_.get("box") else ("ทั้งแกน %s" % q_["box"], "(ตารางกล่อง", "ด้านล่าง)")),
             ("ยาว %.0f ซม. %s%d %d ขา @%.1f" % (q_["be"]["L"], "RB" if q_["be"]["db"] == 9 else "DB", q_["be"]["db"], q_["be"]["legs"], q_["be"]["s"])) if q_["be"] else "-", q_["ratio"], okt(q_["ok"])) for q_ in SWALL["legs"]) + "</table>")
+    if SWALL.get("box"):
+        P("<h3>แกนลิฟต์/ผนังที่ต่อกันทำงานเป็นหน้าตัดเดียว (กล่อง / ตัว C)</h3><p class='note'>ผนังที่ต่อกันเป็นมุมของแกนเดียวกันเทหล่อเป็นเนื้อเดียว: เหล็กตั้งออกแบบจากโมเมนต์พลิกคว่ำรวมของทั้งแกนรอบแต่ละแกน "
+          "(ผืนขนานแรง: โมเมนต์ในระนาบ ; ผืนตั้งฉาก: แรงตามแนวแกน × ระยะถึงศูนย์ถ่วงหน้าตัด — ทำหน้าที่ปีก ACI 318-19 18.10.5.2, R11.2.4) ด้วยแผนภูมิ P-M ของหน้าตัดทั้งแกน "
+          "(แบ่งชิ้น strain compatibility εcu 0.003, Whitney 0.85f'c β1, ตรวจทั้งสองทิศของแต่ละแกน) ; แรงเฉือนยังตรวจรายผืน (ผืนขนานแรง) ; ความแข็งในโครง 3 มิติเชื่อมผืนที่มุมอยู่แล้วทั้งสองวิธี</p>")
+        if not SWALL.get("cores"): P("<p class='note'>ไม่มีแกนที่มีผนังสองทิศต่อกัน — ทุกผืนออกแบบแยกตามเดิม</p>")
+        for k_, c_ in (SWALL.get("cores") or {}).items():
+            P("<table><tr><th>แกน %s</th><th>M ฐาน E / W (กก.-ม.)</th><th>V ผืนขนานแรง (กก.)</th><th>กรณีวิกฤต</th><th>Pu (กก.)</th><th>Mu (กก.-ม.)</th><th>φMn (กก.-ม.)</th><th>อัตราส่วน</th></tr>" % k_
+              + "".join("<tr><td>แรงแนว %s</td><td>%s / %s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%.2f</td></tr>" % (
+                  d_.upper(), n0(c_["dirs"][d_]["ME"]), n0(c_["dirs"][d_]["MW"]), n0(max(c_["dirs"][d_]["VE"], c_["dirs"][d_]["VW"])), g_["nm"], n0(g_["Pu"]), n0(g_["Mu"]), n0(g_["phiMn"]), g_["Mu"] / max(g_["phiMn"], 1e-6))
+                  for d_ in ("x", "y") for g_ in [max([r_ for r_ in c_["res"] if r_["d"] == d_] or [dict(nm="-", Pu=c_["PD"], Mu=0.0, phiMn=1.0)], key=lambda r_: r_["Mu"] / max(r_["phiMn"], 1e-6))])
+              + "</table><p class='note'>เหล็กตั้งทุกผืน DB%d @%.0f ซม. + ขอบผนัง %d-DB%d ต่อปลาย ; เหล็กตั้งรวม %.1f ตร.ซม. เทียบแยกผืน %.1f ตร.ซม. (%+.0f%%) ; อัตราส่วน P-M %.2f เทียบแยกผืน %.2f — %s</p>" % (
+                c_["ver"]["db"], c_["ver"]["s"], c_["ver"]["nb"], c_["ver"]["dbb"], c_["ver"]["As"], c_["sep"]["As"], 100.0 * (c_["ver"]["As"] / max(c_["sep"]["As"], 1e-9) - 1.0), c_["ratio"], c_["sep"]["ratio"], okt(c_["ok"])))
     for w_ in SWALL["walls"]:
         f_ = w_["ftg"]; lg_ = [q_ for q_ in SWALL["legs"] if q_["leg"]["wall"] == w_["id"]]; crit = max(lg_, key=lambda q_: q_["ratio"])
         P("<h2>%s %s</h2><table class='calc'><tr><td class='ck'>แผน / P-M</td><td>%s %s<br><small>P-M ผืน %s (จุด = กรณีน้ำหนัก, แดง = วิกฤต)</small></td></tr>"

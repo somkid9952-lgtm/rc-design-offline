@@ -2916,6 +2916,34 @@ if SW_LEGS:
         _hwl = SW_ZT(g_) - (GEO["ftg_base"] + GEO["ftg_t"])   # this leg's height (its top level / overrun)
         d_ = _SW.design_leg(g_, F_, _mat, _special, NSTORY, _hwl, (float(w_.get("Pd", 0) or 0) + _gv[0]) * fr_, (float(w_.get("Pl", 0) or 0) + _gv[1]) * fr_, _cmb)
         d_["F"] = F_; d_["hw"] = _hwl; _legd.append(d_)
+    # par.core_box: a core / wall record of 2+ legs designed as ONE section for its vertical bars (box / C, flange action) — the legs keep their own
+    #   shear (horizontal bars, Ve, boundary check) ; their vertical bars, ρl and P-M check come from the section design (shearwall.core_design)
+    CORE_BOX = bool(PAR.get("core_box", False)); _cores = {}
+    if CORE_BOX:
+        for w_ in SWALLS_IN:
+            lg_ = [q_ for q_ in _legd if q_["leg"]["wall"] == w_["id"]]
+            if len(lg_) < 2 or len({q_["leg"]["orient"] for q_ in lg_}) < 2: continue          # one straight wall: nothing to join
+            cd_ = _SW.core_design(lg_, _mat, _cmb, rb=w_.get("rb")); _cores[w_["id"]] = cd_
+            V_ = cd_["ver"]
+            for q_ in lg_:
+                bb_ = cd_["bars"][q_["leg"]["id"]]
+                q_["ver"] = dict(q_["ver"], db=V_["db"], s=V_["s"], nb=V_["nb"], dbb=V_["dbb"], rl=q_["curt"] * _SW.BA[V_["db"]] / (q_["t"] * V_["s"]), bars=bb_, As=sum(a__ for _x, a__ in bb_))
+                q_["sep"] = dict(gov=q_["gov"], ratio=q_["ratio"])          # leg-by-leg result kept for the comparison in the report
+                q_["box_gov"] = dict(cd_["gov"])          # the leg's own gov (in-plane Pu / Mu / Vu) stays for the boundary-element height and the leg table
+                ck_ = []
+                for c_ in q_["checks"]:
+                    if c_[0].startswith("เหล็กตั้ง"):
+                        c_ = (c_[0], q_["ver"]["rl"] >= q_["rl_min"] - 1e-12, "DB%d @%.1f ซม. ρl %.4f + ขอบผนัง %d-DB%d ต่อปลาย (ทั้งแกน)" % (V_["db"], V_["s"], q_["ver"]["rl"], V_["nb"], V_["dbb"]))
+                    elif c_[0].startswith("แรงอัด + ดัด"):
+                        c_ = ("แรงอัด + ดัด (P-M หน้าตัด%sทั้งแกน %s)" % ("กล่อง" if not (_swin[w_["id"]].get("door") or "") else "ตัว C", w_["id"]), cd_["ok"],
+                              "%s แนว %s: Pu %.0f กก., Mu %.0f ≤ φMn %.0f กก.-ม. (แยกผืน: อัตราส่วน %.2f)" % (cd_["gov"]["nm"], cd_["gov"]["d"].upper(), cd_["gov"]["Pu"], cd_["gov"]["Mu"], cd_["gov"]["phiMn"], q_["sep"]["ratio"]))
+                    elif c_[0].startswith("ขอบผนังแทนเสา"):
+                        c_ = (c_[0], V_["nb"] * _SW.BA[V_["dbb"]] >= float(q_["leg"].get("Ab_min", 0) or 0) - 1e-9, "%d-DB%d = %.2f ≥ %.2f ตร.ซม." % (V_["nb"], V_["dbb"], V_["nb"] * _SW.BA[V_["dbb"]], float(q_["leg"].get("Ab_min", 0) or 0)))
+                    ck_.append(c_)
+                q_["checks"] = ck_; q_["ok"] = all(c_[1] for c_ in ck_)
+                q_["ratio"] = max(cd_["ratio"], q_["Ve"] / max(q_["hor"]["phiVn"], 1e-6)); q_["box"] = w_["id"]
+            EDIT_LOG.append("แกน %s ทำงานเป็นหน้าตัดเดียว: เหล็กตั้ง DB%d @%.0f + ขอบ %d-DB%d ทุกผืน ; อัตราส่วน P-M %.2f (แยกผืน %.2f) ; เหล็กตั้งรวม %.1f ตร.ซม. (แยกผืน %.1f)" % (
+                w_["id"], V_["db"], V_["s"], V_["nb"], V_["dbb"], cd_["ratio"], cd_["sep"]["ratio"], cd_["ver"]["As"], cd_["sep"]["As"]))
     _wd = []
     for w_ in SWALLS_IN:
         lg_ = [q_ for q_ in _legd if q_["leg"]["wall"] == w_["id"]]
@@ -2954,7 +2982,7 @@ if SW_LEGS:
         _hpw = round(GEO["floor_top"] - float(w0_["ftg"].get("ztop", GEO["floor_top"] - _hp - 0.15)), 3)
         _ck = _SW.pit_wall(_hpw, q_["t"], q_.get("curt", 1), int(q_["ver"]["db"]), float(q_["ver"]["s"]), MAT["fc"], MAT["fy"])
         q_["checks"] = list(q_["checks"]) + [_ck]; q_["ok"] = bool(q_["ok"] and _ck[1])
-    SWALL = dict(on=True, full=SW_FULL, roofs={k_: dict(v_, z=max(SW_ZT(g_) for g_ in SW_LEGS if g_["wall"] == k_), **_SW.roof_design(v_, MAT["fc"], MAT["fy"], MAT["gamma_c"])) for k_, v_ in SW_ROOF.items()}, special=_special, legs=_legd, walls=_wd, hw=_hw, ped_h=_ped_h, frac=_wf.get("wall_frac"), dual=_wf.get("dual"),
+    SWALL = dict(on=True, box=CORE_BOX, cores={k_: {kk_: v_ for kk_, v_ in c_.items() if kk_ != "bars"} for k_, c_ in _cores.items()}, full=SW_FULL, roofs={k_: dict(v_, z=max(SW_ZT(g_) for g_ in SW_LEGS if g_["wall"] == k_), **_SW.roof_design(v_, MAT["fc"], MAT["fy"], MAT["gamma_c"])) for k_, v_ in SW_ROOF.items()}, special=_special, legs=_legd, walls=_wd, hw=_hw, ped_h=_ped_h, frac=_wf.get("wall_frac"), dual=_wf.get("dual"),
                  ok=all(q_["ok"] for q_ in _legd) and all(w_["ok"] for w_ in _wd))
     for k_, r_ in SWALL["roofs"].items():
         if r_.get("warn"): EDIT_LOG.append("⚠ หลังคาลิฟต์ %s: %s" % (k_, r_["warn"]))

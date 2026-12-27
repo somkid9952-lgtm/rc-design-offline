@@ -685,7 +685,7 @@ model["edit_base"] = dict(order=ORDER, lines=eb_lines, columns=eb_cols,
                                       ftg_latr={c_: {k_: [round(float(x_), 2) for x_ in v_] for k_, v_ in r_.items()} for c_, r_ in FTG_LATR.items()},
                                       roof_upc=(dict(p=round(ROOF_UPC["p"], 2), A=round(ROOF_UPC["A"], 2), col={k_: round(v_, 1) for k_, v_ in ROOF_UPC["col"].items() if k_ not in NO_UPPER}) if ROOF_UPC else None), loads=dict(SDL=LOAD["SDL"], LL=LOAD["LL"], roof_DL=LOAD["roof_DL"], roof_LL=LOAD["roof_LL"], wall_unit=LOAD["wall_unit"],
                                       wall_h=LOAD["wall_h"], wall20_unit=LOAD["wall20_unit"], wall20_h=LOAD["wall20_h"], set=dict(wall20_h="wall20_h" in PAR, wall20_unit="wall20_unit" in PAR), LL_stair=LOAD["LL_stair"], slab_DL=SLAB_DL, roof_D=ROOF_D, roof_steel=ROOF_STEEL_SW, cos=COS),
-                                      col_h=GEO["col_h"], ped_h=r3(ped_h), ftg_t=GEO["ftg_t"], gamma=2400.0, Df=Df, Es=MAT["steel_E"], Fb=Fb, Fv=Fv, col_shape=COL_SHAPE, col_min=bool(COLMIN), stub=(STUB if COLMIN else {}), analysis=ANALYSIS, steel_method=STEEL_METHOD, skd=SKD, skl=SKL, col_K=float(PAR.get("col_K") or 1.0), col_mode=PAR.get("col_mode") or "auto", col_moment=COL_MOM,
+                                      col_h=GEO["col_h"], ped_h=r3(ped_h), ftg_t=GEO["ftg_t"], gamma=2400.0, Df=Df, Es=MAT["steel_E"], Fb=Fb, Fv=Fv, col_shape=COL_SHAPE, col_min=bool(COLMIN), core_box=bool(PAR.get("core_box", False)), stub=(STUB if COLMIN else {}), analysis=ANALYSIS, steel_method=STEEL_METHOD, skd=SKD, skl=SKL, col_K=float(PAR.get("col_K") or 1.0), col_mode=PAR.get("col_mode") or "auto", col_moment=COL_MOM,
                                       flat_method=(FLAT.get("method") if FLAT else (PAR.get("flat_method") or (ROOF_EDIT.get("flat") or {}).get("method") or "ddm"))))
 model["cpl"] = {c: dict(D=v[0], L=v[1]) for c, v in CPL.items()}
 model["roof_cpts"] = {c: [round(v[0], 2), round(v[1], 2)] for c, v in ((ROOF_AUTO_RES or {}).get("CPTS") or {}).items()} if ROOF_AUTO else {}
@@ -732,16 +732,23 @@ model["pools"] = [dict(id=p_["id"], lev=p_["lev"], z=round(p_["z"], 3), x=list(p
                        seis=({k_: dict(Ci=round(v_["Ci"], 3), Cc=round(v_["Cc"], 3), Tc=round(v_["Tc"], 2), dmax=round(v_["dmax"], 3), Md=round(v_["Md"])) for k_, v_ in p_["S"].items()} if p_.get("S") else None),
                        checks=[[t_, bool(o_)] for t_, o_ in p_["checks"]], qty={k_: (round(v_, 3) if not isinstance(v_, dict) else {str(a_): round(b_, 2) for a_, b_ in v_.items()}) for k_, v_ in p_["qty"].items()})
                   for p_ in (POOLS or [])]
+def _deep_r3(v_):
+    if isinstance(v_, dict): return {k_: _deep_r3(x_) for k_, x_ in v_.items()}
+    if isinstance(v_, (list, tuple)): return [_deep_r3(x_) for x_ in v_]
+    if isinstance(v_, bool) or v_ is None or isinstance(v_, str): return v_
+    try: return r3(float(v_))
+    except (TypeError, ValueError): return v_
 model["swall_res"] = dict(on=bool(SWALL.get("on")), special=SWALL.get("special"), frac=SWALL.get("frac"), dual=SWALL.get("dual"),
                           coll=[{k_: (round(float(v_), 2) if isinstance(v_, (int, float)) and not isinstance(v_, bool) else v_) for k_, v_ in c_.items()} for c_ in (globals().get("COLLECT") or [])],
                           diaph=[{k_: (round(float(v_), 2) if isinstance(v_, (int, float)) and not isinstance(v_, bool) else v_) for k_, v_ in c_.items()} for c_ in (globals().get("DIAPH_SH") or [])],
     legs=[dict(id=q_["leg"]["id"], wall=q_["leg"]["wall"], ok=bool(q_["ok"]), ratio=r3(q_["ratio"]), t=q_["t"], lw=r3(q_["lw"] / 100.0), Ve=r3(q_["Ve"]), phiVn=r3(q_["hor"]["phiVn"]),
-               Mu=r3(q_["gov"]["case"]["Mu"]), Pu=r3(q_["gov"]["case"]["Pu"]), phiMn=r3(q_["gov"]["phiMn"]), F={k_: r3(v_) for k_, v_ in q_["F"].items()},
+               Mu=r3((q_.get("box_gov") or q_["gov"]["case"])["Mu"]), Pu=r3((q_.get("box_gov") or q_["gov"]["case"])["Pu"]), phiMn=r3((q_.get("box_gov") or {}).get("phiMn", q_["gov"]["phiMn"])), F={k_: r3(v_) for k_, v_ in q_["F"].items()},
                vert="%s @%.0f ซม. (%s)" % (_bt(q_["ver"]["db"]), q_["ver"]["s"], "2 แผง" if q_["curt"] == 2 else "1 แผง"), hor="%s @%.0f ซม." % (_bt(q_["hor"]["db"]), q_["hor"]["s"]),
                bnd="%d-%s ต่อปลาย" % (q_["ver"]["nb"], _bt(q_["ver"]["dbb"])), be=(dict(L=r3(q_["be"]["L"]), hoop="%s %d ขา @%.1f" % (_bt(q_["be"]["db"]), q_["be"]["legs"], q_["be"]["s"])) if q_["be"] else None),
                checks=[[c_[0], bool(c_[1]), c_[2]] for c_ in q_["checks"]], hw=r3(q_.get("hw") or SWALL.get("hw") or 0),
-               rb=dict(curt=q_["curt"], dbh=q_["hor"]["db"], sh=q_["hor"]["s"], dbv=q_["ver"]["db"], sv=q_["ver"]["s"], nb=q_["ver"]["nb"], dbb=q_["ver"]["dbb"]), user=bool(q_.get("user"))) for q_ in (SWALL.get("legs") or [])],
+               rb=dict(curt=q_["curt"], dbh=q_["hor"]["db"], sh=q_["hor"]["s"], dbv=q_["ver"]["db"], sv=q_["ver"]["s"], nb=q_["ver"]["nb"], dbb=q_["ver"]["dbb"]), user=bool(q_.get("user")), box=q_.get("box"), sep_ratio=r3((q_.get("sep") or {}).get("ratio", q_["ratio"]))) for q_ in (SWALL.get("legs") or [])],
     roofs={k_: {kk_: (r3(vv_) if isinstance(vv_, float) else vv_) for kk_, vv_ in v_.items()} for k_, v_ in (SWALL.get("roofs") or {}).items()},
+    box=bool(SWALL.get("box")), cores=_deep_r3(SWALL.get("cores") or {}),
     walls=[dict(id=w_["id"], ok=bool(w_["ok"]), ftg={k_: (r3(v_) if isinstance(v_, float) else v_) for k_, v_ in w_["ftg"].items() if k_ in ("Bx", "By", "t", "X", "Y", "qmax", "qa", "db", "s", "ok", "otm_ok", "kind", "piles", "npile", "Pmax", "Pmin", "Pa", "Pg", "Pt", "q_g", "d", "ext", "tdb", "ts", "As_t", "As_t_prov", "at_ok", "Mup", "sump", "sump_ng", "pit", "ztop", "s_pile", "As", "As_prov", "v_ok", "as_ok", "user", "nx", "ny")}) for w_ in (SWALL.get("walls") or [])])
 _zb_sw = GEO["ftg_base"] + GEO["ftg_t"]
 for g_ in SW_LEGS:
