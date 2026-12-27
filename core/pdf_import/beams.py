@@ -7,10 +7,11 @@ def ext(orient):
         if orient == 'h' and abs(y0-y1) < 0.05 and abs(x1-x0) > 0.42 * S: segs.append((y0, min(x0,x1), max(x0,x1)))
         if orient == 'v' and abs(x0-x1) < 0.05 and abs(y1-y0) > 0.42 * S: segs.append((x0, min(y0,y1), max(y0,y1)))
     # merge collinear touching
-    segs.sort(); M = []
+    segs.sort(key=lambda t: (round(t[0], 1), t[1])); M = []      # collinear first (a coordinate that differs in the 4th decimal must not reorder by start)
     for c,a,b in segs:
-        if M and abs(M[-1][0]-c) < 0.05 and a <= M[-1][2] + 0.026 * S: M[-1][2] = max(M[-1][2], b)
+        if M and abs(M[-1][0]-c) < 0.05 and a <= M[-1][2] + 0.026 * S: M[-1][1] = min(M[-1][1], a); M[-1][2] = max(M[-1][2], b)
         else: M.append([c,a,b])
+    M.sort()
     out = []
     for i,(c1,a1,b1) in enumerate(M):
         for c2,a2,b2 in M[i+1:]:

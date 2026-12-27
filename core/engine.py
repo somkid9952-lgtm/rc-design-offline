@@ -28,7 +28,10 @@ for _k in ("fc", "fy", "fys", "cover", "cover_slab", "cover_ftg"):
 # project setup window on the 3D page: report header + column height
 for _k, _v in (PAR.get("meta") or {}).items():
     if _k in ("project", "owner", "engineer", "license", "location") and isinstance(_v, str): META[_k] = _v.strip()
+META["rpt_font"] = "mono" if str(PAR.get("rpt_font") or "") == "mono" else "std"
+META["rpt_logo"] = "none" if str(PAR.get("rpt_logo") or "") == "none" else "stabix"           # header logo of the calculation report (fonts/stabix_logo_hdr.png)        # calculation report font: std (Arial + Noto Sans Thai) / mono (Courier, text-report look)
 if "col_h" in PAR: GEO["col_h"] = float(PAR["col_h"])
+if "ftg_base" in PAR: GEO["ftg_base"] = min(float(PAR["ftg_base"]), -0.6)       # footing base level (m, below floor 0.00) — e.g. from an imported .mgt model (column bases)
 MAT["Ec"] = 15100 * math.sqrt(MAT["fc"])
 LOAD.update(mu=0.40, pile_Ha=1000.0, pile_Ta=0.0)        # footings under lateral load: friction soil–base, lateral load / pile, tension (pull-out) / pile — defaults, unconfirmed
 for _k in ("SDL", "LL", "roof_DL", "roof_LL", "wall_unit", "wall_h", "qa", "pile_Pa", "LL_stair", "mu", "pile_Ha", "pile_Ta"):
@@ -43,8 +46,9 @@ ROOF_EDIT = (json.load(open(_EF)).get("roof") or {}) if os.path.exists(_EF) else
 _PJ0 = json.load(open(P_DIR + "/project.json"))
 SCOPE = dict(_PJ0.get("scope") or {}); SCOPE.update((json.load(open(_EF)).get("scope") or {}) if os.path.exists(_EF) else {})
 SCOPE_ROOF = bool(SCOPE.get("roof", True))         # False: drawing set has the floor-1 plan only -> foundation + ground beams + slabs + columns, no roof
-if not SCOPE_ROOF and ROOF_EDIT.get("type") != "flat": ROOF_EDIT = {"type": "none"}   # a flat slab chosen on the page is an explicit decision
 _MULTI_LV = len(_PJ0.get("plan_levels") or []) > 1
+if not SCOPE_ROOF and ROOF_EDIT.get("type") != "flat" and not (_MULTI_LV and ROOF_EDIT.get("regions")): ROOF_EDIT = {"type": "none"}   # a flat slab, or roof areas framed on the page (multi-level), are explicit decisions
+if _MULTI_LV and ROOF_EDIT.get("regions") and ROOF_EDIT.get("type") not in ("none", "flat"): SCOPE_ROOF = True      # the steel roof over the framed areas is then designed like any steel roof
 if _MULTI_LV and (ROOF_EDIT.get("type", "asdrawn") == "asdrawn" or not ROOF_EDIT.get("regions")) and ROOF_EDIT.get("type") != "flat":     # multi-level plans: the top level read from the plans is the roof (its beams / deck) ;
     ROOF_EDIT = {"type": "none"}                                    # no steel roof is generated over it (scope "roof" only says the roof is in the model)
 ROOF_EDIT = dict({"type": "hip", "rdir": "x", "slope": 25, "ov": 0.6, "sp_r": 1, "sp_p": 1, "mrdir": "auto"}, **ROOF_EDIT) if ROOF_EDIT.get("type", "asdrawn") == "asdrawn" else ROOF_EDIT   # no roof plan: auto roof
@@ -141,6 +145,13 @@ def LVTXT(l, roof="คานหลังคา"):
 GEO["z_roof"] = GEO["floor_top"] + sum(STORY_H)     # roof-beam seat (top of the last storey) — every roof / steel / wind height uses this
 for _k, _v in (PROJ.get("meta") or {}).items():
     if _v and not (PAR.get("meta") or {}).get(_k): META[_k] = _v
+_li = (PROJ.get("meta") or {}).get("levels_import") or {}
+if _li.get("src") and not (PROJ.get("meta") or {}).get("source"):        # drawing imported from CAD levels → name it in the report
+    _tt = [p_["title"] for p_ in _li.get("plans", []) if p_.get("used")]
+    META["source"] = _li["src"] + (" (" + ", ".join(_tt) + ")" if _tt else "")
+if not (PROJ.get("meta") or {}).get("date") and not (PAR.get("meta") or {}).get("date"):   # no date set → run date (Thai B.E.)
+    import datetime as _dt_; _d_ = _dt_.date.today()
+    META["date"] = "%d %s %d" % (_d_.day, ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"][_d_.month - 1], _d_.year + 543)
 X = {k: float(v) for k, v in ((PROJ.get("grids") or {}).get("X") or {}).items()}; Y = {k: float(v) for k, v in ((PROJ.get("grids") or {}).get("Y") or {}).items()}   # grid lines read from the drawing
 GRID_AUTO = bool((PROJ.get("grids") or {}).get("auto")); COL_GRID = dict(PROJ.get("col_grid") or {}); SHEETS = list(PROJ.get("sheets") or [])
 EXTRA_COLS = {c: tuple(v) for c, v in PROJ["cols"].items()}
@@ -161,7 +172,9 @@ y1, y2, y3, y4, y5 = min(_ys_all), min(_ys_all), max(_ys_all), max(_ys_all), max
 # ---------------------------------------------------------------- SLAB PANELS
 t_plank = 0.10
 SLAB_DL = 0.10 * 2400  # plank 5 cm + topping 5 cm, or cast slab 10 cm
-SLABS = [dict(id=s_["id"], mark=s_["mark"], kind=s_["kind"], x=tuple(s_["x"]), y=tuple(s_["y"]), span=s_["span"], room=s_["room"], top=s_["top"], **({"open": s_["open"]} if s_.get("open") else {}), **({"lift_roof": s_["lift_roof"]} if s_.get("lift_roof") else {})) for s_ in PROJ["slabs"]]
+_QDL = lambda s_: {k_: float(s_[k_]) for k_ in ("qD", "qL") if s_.get(k_) is not None}      # slab loads given by the import (.mgt floor loads): kg/m2, DL incl. self weight
+_TOP1 = (lambda t_: max(set(t_), key=t_.count) if t_ else 0.0)([s_["top"] for s_ in PROJ["slabs"] if "top" in s_])      # a slab with no top (drawn on the plan page) = the level's usual slab top
+SLABS = [dict(id=s_["id"], mark=s_["mark"], kind=s_["kind"], x=tuple(s_["x"]), y=tuple(s_["y"]), span=s_["span"], room=s_["room"], top=s_.get("top", _TOP1), **({"open": s_["open"]} if s_.get("open") else {}), **({"lift_roof": s_["lift_roof"]} if s_.get("lift_roof") else {}), **_QDL(s_)) for s_ in PROJ["slabs"]]
 
 # ---------------------------------------------------------------- BEAM LINES
 def L_(id_, lvl, orient, fixed, a, b, sups, marks, sec, mat="rc"):
@@ -181,11 +194,27 @@ _T3F = P_DIR + "/tor3d.json"
 # multi-storey: beam end / span moments and shear of the 3D frame (gravity + lateral envelope over every storey) fed back into the beam design (RERUN until stable)
 _M3F = P_DIR + "/mom3d.json"
 # feedback files carry a signature of the inputs that produced them (storeys, storey heights, seismic set-up) and are ignored when it changes
-FB_SIG = json.dumps([NSTORY, STORY_H, PAR.get("seis") or {}], sort_keys=True, ensure_ascii=False)
+# 3D frame member stiffness (setup › มาตรฐานการออกแบบ): "cracked" = ACI 318-19 6.6.3.1.1 (beams 0.35Ig, columns / walls 0.70Ig) ; "gross" = Ig (as an FE program without stiffness modifiers)
+FRAME_IG = "gross" if str(PAR.get("frame_ig", "cracked")) == "gross" else "cracked"
+KI_B, KI_C = (1.0, 1.0) if FRAME_IG == "gross" else (0.35, 0.70)
+# analysis method (setup › มาตรฐานการออกแบบ › วิธีวิเคราะห์): "frame" = 3D frame + slab coefficients, slab loads to the beams by tributary areas (default) ;
+#   "fem" = cast-in-place two-way slabs as plate elements (Kirchhoff ACM) in the 3D frame with the beams — slab loads go to the beams through the
+#   plates' stiffness, beams designed from the 3D frame alone, slabs from the plate moments (Wood–Armer) ; 1-storey or explicit-level (6D) buildings
+ANALYSIS = "fem" if str(PAR.get("analysis", "frame")) == "fem" else "frame"
+FEM_ON = ANALYSIS == "fem"          # 1-storey, explicit levels (6D) and typical repeated floors (plates on every storey of the floor plan)
+FB_SIG = json.dumps([NSTORY, STORY_H, PAR.get("seis") or {}, FRAME_IG] + ([ANALYSIS] if ANALYSIS != "frame" else []), sort_keys=True, ensure_ascii=False)
 def _fb_load(f_):
     d_ = json.load(open(f_)) if os.path.exists(f_) else {}
     return (d_.get("data") or {}) if isinstance(d_, dict) and d_.get("sig") == FB_SIG else {}
-MOM3D = _fb_load(_M3F) if NSTORY > 1 else {}
+MOM3D = _fb_load(_M3F)
+_SFF = P_DIR + "/slabfem.json"; SLAB_FEM = _fb_load(_SFF) if ANALYSIS == "fem" else {}
+_SWFF = P_DIR + "/swfem.json"; SW_FEM = _fb_load(_SWFF) if ANALYSIS == "fem" else {}            # FEM: slab load on each shear wall / lift core {wall: [D, L]} (plate reactions, all storeys)       # FEM slab design moments of the last frame run {slab: {Mps, Mns, Mpl, Mnl, …}}
+# col_min: beam stubs past exterior columns (stub.json {line: {a|b: m}} = length past the column's outer face, written after the hook check → RERUN) —
+#   a detailing item only: the hooked top bars run through the column into the stub ; not a beam span of the model (analysis / 3D page unchanged),
+#   counted in the BOQ (QTO beam items "…-หัวคาน") and drawn on the CAD plans
+COLMIN = bool(PAR.get("col_min"))
+STUB = _fb_load(P_DIR + "/stub.json") if COLMIN else {}
+STUB_INFO = []                     # every building (1-storey too): beam end moments of the 3D frame → beam design
 TOR3D = json.load(open(_T3F)) if os.path.exists(_T3F) else {}
 for _k, _v in AUTO_SEC.items():
     if _k not in (PROJ.get("sec") or {}): SEC[_k] = tuple(_v)
@@ -206,7 +235,7 @@ if EXPL:                                   # floors 2 … N + 1 with their own p
             _l["lev"] = int(_k); _l["z"] = LEVZ[int(_k)]; LINES.append(_l)
         for s_ in _u["slabs"]:
             SLABS.append(dict(id=s_["id"], mark=s_["mark"], kind=s_["kind"], x=tuple(s_["x"]), y=tuple(s_["y"]), span=s_["span"], room=s_["room"], top=s_.get("top", LEVZ[int(_k)]), lev=int(_k),
-                              **({"qL": max(LOAD["roof_LL"], 100.0)} if int(_k) == NSTORY + 1 else {}), **({"open": s_["open"]} if s_.get("open") else {}), **({"lift_roof": s_["lift_roof"]} if s_.get("lift_roof") else {})))      # RC roof deck: LL ≥ 100 kg/m2 (กฎกระทรวง หลังคา ค.ส.ล.)
+                              **({"qL": max(LOAD["roof_LL"], 100.0)} if int(_k) == NSTORY + 1 else {}), **({"open": s_["open"]} if s_.get("open") else {}), **({"lift_roof": s_["lift_roof"]} if s_.get("lift_roof") else {}), **_QDL(s_)))      # RC roof deck: LL ≥ 100 kg/m2 (กฎกระทรวง หลังคา ค.ส.ล.)
 # roof beams on the column tops along every floor line carrying >= 2 columns (no roof framing plan supplied)
 ROOF_LINE_OF = {}
 _E0 = json.load(open(_EF)) if os.path.exists(_EF) else {}
@@ -221,8 +250,11 @@ ST = "steel"
 LN = {l["id"]: l for l in LINES}
 # ---------------------------------------------------------------- EDITS FROM 3D MODEL PAGE: members added by the user (optional)
 EDITS = json.load(open(P_DIR + "/edits.json")) if os.path.exists(P_DIR + "/edits.json") else {"sec": {}, "del": {}, "user": []}
+# แยกเบอร์ on the 3D page: span id → its own mark (the span keeps the line's section ; its reinforcement is designed / scheduled as that mark)
+BMARK = {str(k_): str(v_) for k_, v_ in (EDITS.get("bmark") or {}).items() if v_}
 ADD = EDITS.get("add") or {"cols": [], "beams": []}
 ADD_LOG = ["แปลน 2 มิติ: " + t_ for t_ in PLAN_LOG]
+if STUB: ADD_LOG.append("ออกแบบเสาให้เล็กที่สุด: ยื่นหัวคานเลยเสาด้านนอกเพื่อฝังขอเหล็กบน — " + ", ".join("%s %s %.2f ม." % (k_, "ต้นแนว" if e_ == "a" else "ปลายแนว", v_) for k_, d_ in sorted(STUB.items()) for e_, v_ in sorted(d_.items())))
 for c in ADD.get("cols", []):
     EXTRA_COLS[c["id"]] = (float(c["x"]), float(c["y"])); COLS.append(c["id"])
     if not c.get("upper", True): NO_UPPER.add(c["id"])
@@ -263,7 +295,7 @@ for lid in DEL_LINES:
     ADD_LOG.append("ลบคานแนว %s ทั้งแนว (จากหน้าโมเดล 3D)" % lid)
 for lid, t in BTYPE.items():
     if lid in LN: ADD_LOG.append("คาน %s กำหนดเป็น%s" % (lid, "คานรอง (ฝากบนคาน) — ปลายทุกช่วงเป็นจุดหมุน M = 0" if t == "secondary" else "คานหลัก (ต่อเนื่อง)"))
-# Beam End Release (MIDAS-like, My only) + cantilever: REL[lid] = {"pin": support indices with moment released, "free": end support removed}
+# Beam End Release (My only) + cantilever: REL[lid] = {"pin": support indices with moment released, "free": end support removed}
 #   pin at an interior support -> hinge (M = 0) ; pin at a line end -> no end moment to the column
 #   "secondary" beam = both line ends released, continuous over interior supports (no hinge there)
 REL_IN = {l_["id"]: l_["rel"] for l_ in PROJ["lines"] + [m_ for u_ in (PROJ.get("upper") or {}).values() for m_ in u_["lines"]] if (l_.get("rel") or {}).get("free") or (l_.get("rel") or {}).get("pin")}   # cantilevers from the drawing
@@ -353,10 +385,10 @@ def slab_rebar_txt(mk):
     return ("RB9@%.2f ม. ทั้งสองทาง (ล่าง) + RB9@%.2f ม. เสริมบนขอบ L/4" % (v["s"], v["s"])) if mk == "S1" else ("RB9@%.2f ม. ทั้งสองทาง" % v["s"])
 STEEL_SEC = {}                # no steel roof beams in this project (RC roof beams RB)
 
-def find_line(level, orient, fixed, lo, hi, lev=1):
+def find_line(level, orient, fixed, lo, hi, lev=1, z=None):
     for l in LINES:
         if l["level"] == level and LEV(l) == lev and l["orient"] == orient and abs(l["fixed"] - fixed) < 1e-6 \
-                and l["a"] - 1e-6 <= lo and hi <= l["b"] + 1e-6:
+                and l["a"] - 1e-6 <= lo and hi <= l["b"] + 1e-6 and (z is None or abs(l.get("z", 0.0) - z) < 1e-3):
             return l
     raise ValueError((level, orient, fixed, lo, hi))
 
@@ -470,6 +502,287 @@ for lid, a, b, w, t, desc in WALLS:
     LN[lid]["D"].append((a, b, w, "WALL" + t))
     LN[lid]["wall"].append((a, b, w, t))
 
+# ---------------------------------------------------------------- SWIMMING POOLS on a floor (pool.py, ACI 350 / 350.3)
+#   PROJ / edits "pools": [{id, lev, x [x1, x2], y [y1, y2] (wall centrelines, snapped to the beams ≤ 0.60 m), Hw, fb, tw, tb, sunk, fc, joint, bars, tw_fix, tb_fix}]
+#   slabs of the footprint → pool-base cells (between the beams that cross it ; qD = base + finishes + water, designed by pool.py, not as S1) ;
+#   wall weight → line loads on the beams under the walls ; the water mass reaches the seismic weight of that level through the slab loads
+import pool as _PL
+_plin = {}
+for p_ in (PROJ.get("pools") or []) + (EDITS.get("pools") or []): _plin[p_["id"]] = dict(_plin.get(p_["id"], {}), **p_)
+POOLS_IN = [p_ for p_ in _plin.values() if not p_.get("deleted")]
+POOLS = []
+def _pl_beams(lev_, o_, f_, lo_, hi_, tol=0.60):
+    """beam lines of level lev_ along o_ near the axis f_ that cover lo_..hi_ : (snapped axis, [(line, a, b)], covered fraction)"""
+    best = None
+    for l in LINES:
+        if l["level"] != F or LEV(l) != lev_ or l["orient"] != o_ or abs(l["fixed"] - f_) > tol or l["mat"] == ST: continue
+        ov = min(hi_, l["b"]) - max(lo_, l["a"])
+        if ov <= 1e-6: continue
+        if best is None or abs(l["fixed"] - f_) < abs(best - f_) - 1e-6: best = l["fixed"]
+    if best is None: return None, [], 0.0
+    P_ = [(l, max(lo_, l["a"]), min(hi_, l["b"])) for l in LINES if l["level"] == F and LEV(l) == lev_ and l["orient"] == o_ and abs(l["fixed"] - best) < 1e-6 and l["mat"] != ST
+          and min(hi_, l["b"]) - max(lo_, l["a"]) > 1e-6]
+    return best, P_, sum(b_ - a_ for _l, a_, b_ in P_) / max(hi_ - lo_, 1e-9)
+_ZTOP_ = (LEVZ[NSTORY + 1] if EXPL else GEO["z_roof"]) - GEO["floor_top"]
+_POOL_TQ = []                      # (line, a, b, torque kg-m/m, src): wall base moment of a sunk pool on its PB beams → TORQ (below)
+for p_ in POOLS_IN:
+    lev_ = int(p_.get("lev") or 1) if EXPL else 1
+    x1_, x2_ = sorted(float(v_) for v_ in p_["x"]); y1_, y2_ = sorted(float(v_) for v_ in p_["y"])
+    note_ = []; ok_ = True
+    ax_l, Pl_, cl_ = _pl_beams(lev_, "y", x1_, y1_, y2_); ax_r, Pr_, cr_ = _pl_beams(lev_, "y", x2_, y1_, y2_)
+    ax_b, Pb_, cb_ = _pl_beams(lev_, "x", y1_, x1_, x2_); ax_t, Pt_, ct_ = _pl_beams(lev_, "x", y2_, x1_, x2_)
+    _rimL = {sd_: [q_[0]["id"] for q_ in P__] for sd_, ax__, P__, c__, f__ in (("W", ax_l, Pl_, cl_, x1_), ("E", ax_r, Pr_, cr_, x2_), ("S", ax_b, Pb_, cb_, y1_), ("N", ax_t, Pt_, ct_, y2_))
+             if p_.get("sunk") and str(p_.get("top") or "auto") != "free" and P__ and c__ >= 0.98
+             and not (sd_ in (p_.get("rim_del") or []) and str(p_.get("mid") or "") == "auto")}       # a rim beam removed over the wall (rim_del) no longer holds the top      # sunk pool: rim = floor level ; a floor beam along the whole wall holds its top edge
+    _auto = bool(p_.get("sunk")) and str(p_.get("mid") or "") == "auto"       # sunk pool on its own beams: the walls stand on the PB beams, a floor beam on the rim is not needed
+    if _auto and None in (ax_l, ax_r, ax_b, ax_t):
+        for nm_, a_ in (("ซ้าย", ax_l), ("ขวา", ax_r), ("ล่าง", ax_b), ("บน", ax_t)):
+            if a_ is None: note_.append("ผนังสระด้าน%s ไม่มีคานระดับพื้น — ผนังวางบนคานรับสระ" % nm_)
+        ax_l, ax_r, ax_b, ax_t = (x1_ if ax_l is None else ax_l), (x2_ if ax_r is None else ax_r), (y1_ if ax_b is None else ax_b), (y2_ if ax_t is None else ax_t)
+        cl_, cr_, cb_, ct_ = (1.0 if not Pl_ else cl_), (1.0 if not Pr_ else cr_), (1.0 if not Pb_ else cb_), (1.0 if not Pt_ else ct_)
+    if None in (ax_l, ax_r, ax_b, ax_t):
+        ok_ = False; note_.append("ขอบสระไม่มีคานรองรับ (ต้องวางผนังสระบนคานทั้ง 4 ด้าน)")
+    else:
+        if (ax_l, ax_r, ax_b, ax_t) != (x1_, x2_, y1_, y2_): note_.append("ปรับแนวผนังสระให้ตรงคาน X %.2f–%.2f, Y %.2f–%.2f ม." % (ax_l, ax_r, ax_b, ax_t))
+        x1_, x2_, y1_, y2_ = ax_l, ax_r, ax_b, ax_t
+        for nm_, c_ in (("ซ้าย", cl_), ("ขวา", cr_), ("ล่าง", cb_), ("บน", ct_)):
+            if c_ < 0.98 and not _auto: ok_ = False; note_.append("ผนังสระด้าน%s มีคานรองรับ %.0f%% ของความยาว" % (nm_, c_ * 100))
+    fc_p = float(p_.get("fc") or max(MAT["fc"], 280.0)); Ec_p = 15100 * math.sqrt(fc_p)
+    zl_ = ((LEVZ[lev_] if EXPL else GEO["floor_top"]) - GEO["floor_top"]) / max(_ZTOP_, 1e-9)
+    spec_ = dict(p_, rim={k_: True for k_ in _rimL}, Lx=x2_ - x1_, Ly=y2_ - y1_, Hw=float(p_.get("Hw", 1.4)), fb=float(p_.get("fb", 0.30)), tw=float(p_.get("tw", 0.25)), tb=float(p_.get("tb", 0.25)))
+    r_ = _PL.design(spec_, fc_p, MAT["fy"], Ec_p, seis=(dict(SDS=SEIS["SDS"], SD1=SEIS["SD1"], Ie=SEIS["Ie"]) if SEIS.get("on") else None), z_rel=zl_, cover=5.0, auto=True)
+    r_.update(lev=lev_, x=(x1_, x2_), y=(y1_, y2_), fc=fc_p, z=(LEVZ[lev_] if EXPL else GEO["floor_top"]), notes=note_, placed=ok_, cells=[], replaced=[], rim_lines=_rimL, top=str(p_.get("top") or "auto"))
+    for k_ in ("x", "y"):
+        if r_["W"][k_]["top"] == "ss": note_.append("ผนัง %s: ขอบบนยึดกับคาน %s (ขอบบนเป็นจุดหมุน) — โมเมนต์โคนผนังลดลง" % (k_.upper(), ", ".join(sorted({i_ for q_ in (("S", "N") if k_ == "x" else ("W", "E")) for i_ in _rimL.get(q_, [])}))))
+        for q_, R__ in r_["W"][k_].get("Rt_side", {}).items(): note_.append("ขอบบนผนังด้าน %s: แรงดันน้ำส่วนบน %.0f กก./ม. (ใช้งาน) เป็นแรงราบเข้าคาน %s" % (q_, R__, ", ".join(_rimL.get(q_, []))))
+    if not ok_:
+        r_["ok"] = False; r_["checks"] = [("วางสระบนคาน: " + " ; ".join(note_), False)] + r_["checks"]
+    else:
+        # beams across the pool (they split the base into cells) ; sunk pool: such a beam would sit in the water → "drop" (lowered under the base,
+        #   still splits the base) or "cut" (its spans inside the pool deleted → one base panel) ; columns inside the footprint ; clear height below
+        _mid = [l for l in LINES if l["level"] == F and LEV(l) == lev_ and l["mat"] != ST and (
+                (l["orient"] == "y" and x1_ + 0.05 < l["fixed"] < x2_ - 0.05 and l["a"] <= y1_ + 1e-6 and l["b"] >= y2_ - 1e-6) or
+                (l["orient"] == "x" and y1_ + 0.05 < l["fixed"] < y2_ - 0.05 and l["a"] <= x1_ + 1e-6 and l["b"] >= x2_ - 1e-6))]
+        mode_ = str(p_.get("mid") or "drop") if r_["sunk"] else "keep"
+        r_.update(mid=mode_, mid_spans=[], drop_h=0.0, cols_in=[], low_lines=[])
+        if r_["sunk"] and _mid and mode_ != "auto":
+            for l in _mid:
+                lo_, hi_ = (y1_, y2_) if l["orient"] == "y" else (x1_, x2_)
+                for k_ in range(len(l["sups"]) - 1):
+                    a_, b_ = l["sups"][k_][1], l["sups"][k_ + 1][1]
+                    if a_ >= lo_ - 0.05 and b_ <= hi_ + 0.05: r_["mid_spans"].append("%s-%d" % (l["id"], k_ + 1))
+            if mode_ in ("cut", "auto"):
+                EDITS.setdefault("delSpans", []); EDITS["delSpans"] = list(EDITS["delSpans"]) + [q_ for q_ in r_["mid_spans"] if q_ not in EDITS["delSpans"]]
+                note_.append(("สระจม: ตัดคาน %s ที่พาดกลางสระออก — พื้นสระเป็นแผ่นเดียว" if mode_ == "cut" else "สระจม (คานรับสระอัตโนมัติ): ตัดคาน %s ที่พาดกลางสระระดับพื้นออก") % ", ".join(r_["mid_spans"]))
+                for l in _mid:                      # a span across the water whose support is outside the pool cannot be cut
+                    lo_, hi_ = (y1_, y2_) if l["orient"] == "y" else (x1_, x2_)
+                    for k_ in range(len(l["sups"]) - 1):
+                        a_, b_ = l["sups"][k_][1], l["sups"][k_ + 1][1]
+                        if min(b_, hi_) - max(a_, lo_) > 0.10 and "%s-%d" % (l["id"], k_ + 1) not in r_["mid_spans"]:
+                            ok_ = False; note_.append("คาน %s-%d พาดผ่านสระแต่จุดรองรับอยู่นอกสระ — ตัดอัตโนมัติไม่ได้ (เพิ่มเสา/ย้ายสระ)" % (l["id"], k_ + 1))
+                if mode_ == "cut": _mid = []
+            else:
+                r_["drop_h"] = max(l["h_"] for l in _mid)
+                note_.append("สระจม: คาน %s ลดระดับลงใต้พื้นสระ (หลังคาน +%.2f, ลึก %.2f ม.) — ยังรับพื้นสระเป็นช่อง" % (", ".join(r_["mid_spans"]), r_["z"] - r_["H"] - r_["tb"], r_["drop_h"]))
+        if r_["sunk"] and mode_ == "auto":
+            # sunk pool, beams made for it (rim = floor level):
+            #  1. floor-level beam spans inside the footprint (axis strictly inside the walls) are cut ; a span reaching past the wall line = NG
+            #  2. pool beams PB on the column lines that cross the footprint, column to column (an end stops on a perpendicular PB that stands on
+            #     columns when it reaches the wall line there, else runs on to the next column) ; wall lines with no column line get a PB resting on
+            #     the crossing PBs ; extra lines from the page (pb_extra [["x"|"y", position]] = PB at x = … / y = …) rest on the crossing PBs
+            #  3. the base cells are cut by the PB lines inside the footprint and load them ; the walls load the PB under them
+            _zl = r_["z"] - r_["H"]; _bh = (max(0.25, round(r_["tw"] + 0.0001, 2)), 0.60)
+            SEC.setdefault("PB", _bh); _bh = SEC["PB"]
+            for l in LINES:
+                if l["level"] != F or LEV(l) != lev_ or l["mat"] == ST: continue
+                if l["orient"] == "y": ins_, lo_, hi_ = x1_ + 0.05 < l["fixed"] < x2_ - 0.05, y1_, y2_
+                else: ins_, lo_, hi_ = y1_ + 0.05 < l["fixed"] < y2_ - 0.05, x1_, x2_
+                if not ins_: continue
+                sx_ = [q_ for _s, q_ in l["sups"]]
+                for e_ in (1, 0):                    # an end overhang (cantilever) reaching into the pool is cut at the wall line / its last support
+                    t0_, t1_ = (sx_[-1], l["b"]) if e_ else (l["a"], sx_[0])
+                    if t1_ - t0_ > 0.05 and min(t1_, hi_) - max(t0_, lo_) > 0.05:
+                        nb_ = max(t0_, lo_) if e_ else min(t1_, hi_)
+                        for key_ in ("D", "L"):
+                            l[key_] = [(max(it_[0], l["a"] if e_ else nb_), min(it_[1], nb_ if e_ else l["b"])) + tuple(it_[2:]) for it_ in l[key_]
+                                       if (min(it_[1], nb_) - it_[0] if e_ else it_[1] - max(it_[0], nb_)) > 1e-6]
+                        note_.append("สระจม (คานรับสระอัตโนมัติ): ตัดปลายยื่นคาน %s ที่ยื่นเข้าไปในสระ (%.2f–%.2f)" % ((l["id"],) + ((nb_, t1_) if e_ else (t0_, nb_))))
+                        if e_: l["b"] = nb_
+                        else: l["a"] = nb_
+                for k_ in range(len(sx_) - 1):
+                    a_ = min(l["a"], sx_[0]) if k_ == 0 else sx_[k_]; b_ = max(l["b"], sx_[k_ + 1]) if k_ == len(sx_) - 2 else sx_[k_ + 1]
+                    if min(b_, hi_) - max(a_, lo_) <= 0.05: continue
+                    sid_ = "%s-%d" % (l["id"], k_ + 1)
+                    if a_ >= lo_ - 0.05 and b_ <= hi_ + 0.05: r_["mid_spans"].append(sid_)
+                    else: ok_ = False; note_.append("คาน %s อยู่ในสระแต่ยาวเลยแนวผนังสระ — ตัดอัตโนมัติไม่ได้ (เพิ่มเสา/ย้ายสระ)" % sid_)
+            if r_["mid_spans"]:
+                EDITS.setdefault("delSpans", []); EDITS["delSpans"] = list(EDITS["delSpans"]) + [q_ for q_ in r_["mid_spans"] if q_ not in EDITS["delSpans"]]
+                note_.append("สระจม (คานรับสระอัตโนมัติ): ตัดคานระดับพื้นในสระ %s" % ", ".join(r_["mid_spans"]))
+            _colat = lambda c_: c_ not in DEL_COLS and (PLANT_BASE.get(c_, 1) if c_ in PLANTED else PLANT_BASE.get(c_, 0)) < lev_
+            _CP = [(c_, cxy(c_)) for c_ in COLS if _colat(c_)]
+            def _onl(o_, f_):                        # columns on a line : [(id, position along it)]
+                return sorted(((c_, xy_[0] if o_ == "x" else xy_[1]) for c_, xy_ in _CP if abs((xy_[1] if o_ == "x" else xy_[0]) - f_) < 0.06), key=lambda t_: t_[1])
+            def _grp(vals):
+                out_ = []
+                for v_ in sorted(vals):
+                    if not out_ or v_ - out_[-1] > 0.06: out_.append(v_)          # columns ≤ 6 cm off one line = one column line
+                return out_
+            _rng = {"x": (x1_, x2_), "y": (y1_, y2_)}           # extent of a line of orientation o inside the pool
+            _AX = {"x": {}, "y": {}}                             # o → {position: kind}  kind: col | wall | extra
+            for v_ in _grp([xy_[1] for _c, xy_ in _CP if y1_ - 0.02 <= xy_[1] <= y2_ + 0.02]): _AX["x"][v_] = "col"
+            for v_ in _grp([xy_[0] for _c, xy_ in _CP if x1_ - 0.02 <= xy_[0] <= x2_ + 0.02]): _AX["y"][v_] = "col"
+            for o_, v_ in (("x", y1_), ("x", y2_), ("y", x1_), ("y", x2_)):
+                if not any(abs(v_ - w_) < 0.02 for w_ in _AX[o_]): _AX[o_][v_] = "wall"
+            for e_ in (p_.get("pb_extra") or []):
+                try:
+                    o_ = "y" if str(e_[0]).lower() == "x" else "x"; v_ = float(e_[1])          # "x", 4.5 → a beam at x = 4.50 (runs along y)
+                    lo_, hi_ = _rng["y" if o_ == "x" else "x"]
+                    if lo_ + 0.05 < v_ < hi_ - 0.05 and not any(abs(v_ - w_) < 0.10 for w_ in _AX[o_]): _AX[o_][v_] = "extra"
+                except (TypeError, ValueError, IndexError): note_.append("แนวคานรับสระเพิ่ม %r อ่านไม่ได้" % (e_,))
+            def _stands(o_, f_):                     # a column-line PB that can run column to column over the pool
+                lo_, hi_ = _rng[o_]; cs_ = _onl(o_, f_)
+                return any(q_ <= lo_ + 0.05 for _c, q_ in cs_) and any(q_ >= hi_ - 0.05 for _c, q_ in cs_)
+            _pid = lambda o_, f_: "PB-%s-%s%d" % (p_["id"], "Y" if o_ == "x" else "X", round(f_ * 100))       # PB-P1-Y850 = along X at y = 8.50
+            _made = {}
+            for o_ in ("x", "y"):                   # pass 1: column lines (column to column)
+                for f_, kd_ in sorted(_AX[o_].items()):
+                    if kd_ != "col": continue
+                    lo_, hi_ = _rng[o_]; cs_ = _onl(o_, f_); po_ = "y" if o_ == "x" else "x"; st_ = _stands(o_, f_)       # a standing line ends on columns only (no loops)
+                    ends_ = []
+                    for side_, bnd_ in ((0, lo_), (1, hi_)):
+                        at_ = [t_ for t_ in cs_ if abs(t_[1] - bnd_) <= 0.05]
+                        if at_: ends_.append(at_[0]); continue
+                        if not st_ and any(abs(w_ - bnd_) < 0.02 for w_ in _AX[po_]) and _stands(po_, bnd_): ends_.append((_pid(po_, bnd_), bnd_)); continue
+                        bey_ = [t_ for t_ in cs_ if (t_[1] < bnd_ if side_ == 0 else t_[1] > bnd_)]
+                        if bey_: ends_.append(bey_[-1] if side_ == 0 else bey_[0])
+                        else: ends_.append((_pid(po_, bnd_), bnd_) if (any(abs(w_ - bnd_) < 0.02 for w_ in _AX[po_]) and _stands(po_, bnd_)) else None)
+                    if None in ends_: continue
+                    a_, b_ = ends_[0][1], ends_[1][1]
+                    sups_ = [ends_[0]] + [t_ for t_ in cs_ if a_ + 0.05 < t_[1] < b_ - 0.05] + [ends_[1]]
+                    _made[(o_, f_)] = (a_, b_, sups_)
+            for o_ in ("x", "y"):                   # pass 2: wall lines without columns and extra lines → on the crossing PBs (lines that stand)
+                for f_, kd_ in sorted(_AX[o_].items()):
+                    if (o_, f_) in _made: continue
+                    lo_, hi_ = _rng[o_]; po_ = "y" if o_ == "x" else "x"
+                    cr_ = sorted((g_, _pid(po_, g_)) for (oo_, g_), (ga_, gb_, gs_) in _made.items() if oo_ == po_ and lo_ - 0.05 <= g_ <= hi_ + 0.05 and ga_ - 0.05 <= f_ <= gb_ + 0.05
+                                 and all(not str(s0_).startswith("PB-") for s0_, _q in gs_))
+                    cs_ = [t_ for t_ in _onl(o_, f_) if lo_ - 0.05 <= t_[1] <= hi_ + 0.05]
+                    sups_ = sorted(cs_ + [(i_, g_) for g_, i_ in cr_ if not any(abs(g_ - q_) < 0.05 for _c, q_ in cs_)], key=lambda t_: t_[1])
+                    if len(sups_) < 2 or sups_[0][1] > lo_ + 0.05 or sups_[-1][1] < hi_ - 0.05:
+                        if kd_ == "wall": ok_ = False; note_.append("ผนังสระแนว %s = %.2f ไม่มีคานรับ (ไม่มีเสาหรือคานรับสระที่ปลาย) — เพิ่มเสา/ย้ายสระ" % ("Y" if o_ == "x" else "X", f_))
+                        else: note_.append("คานรับสระเพิ่มแนว %s = %.2f ไม่มีที่รองรับที่ปลาย — ไม่ได้สร้าง" % ("Y" if o_ == "x" else "X", f_))
+                        continue
+                    _made[(o_, f_)] = (sups_[0][1], sups_[-1][1], sups_)
+            for (o_, f_), (a_, b_, sups_) in sorted(_made.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+                l_ = L_(_pid(o_, f_), MID, o_, f_, a_, b_, [(s0_, float(q_)) for s0_, q_ in sups_], ["PB"] * (len(sups_) - 1), _bh, "rc")
+                l_["z"] = _zl; l_["pool"] = p_["id"]; l_["sw"] = _bh[0] * _bh[1] * MAT["gamma_c"]; l_["D"].append((l_["a"], l_["b"], l_["sw"], "SW"))
+                if EXPL and lev_ > 1: l_["lev"] = lev_
+                LINES.append(l_); LN[l_["id"]] = l_; r_["low_lines"].append(l_["id"])
+            _need = [(o_, f_) for o_ in ("x", "y") for f_ in _AX[o_] if (_AX[o_][f_] != "extra" or (o_, f_) in _made)
+                     and (_rng["y" if o_ == "x" else "x"][0] - 0.02 <= f_ <= _rng["y" if o_ == "x" else "x"][1] + 0.02)]
+            if any(k_ not in _made for k_ in _need):    # a cell edge without a PB: the base cannot bear on beams → back to the rim beams (reported)
+                for lid_ in r_["low_lines"]: LINES.remove(LN[lid_]); del LN[lid_]
+                r_["low_lines"] = []; ok_ = False
+                note_.append("สระจม: สร้างคานรับสระไม่ครบทุกแนว — พื้นสระคิดลงคานขอบสระระดับพื้นแทน (ตรวจตำแหน่งสระ/เสา)")
+            else:
+                r_["pb_ax"] = {o_: sorted(f_ for f_ in _AX[o_] if (o_, f_) in _made) for o_ in ("x", "y")}
+                r_["rim_del"] = []
+                for sd_ in [q_ for q_ in (p_.get("rim_del") or []) if q_ in ("S", "N", "W", "E")]:    # rim beam over this wall removed: the wall top carries what rested on it (→ PB under the wall)
+                    o_ = "x" if sd_ in ("S", "N") else "y"; f_ = {"S": y1_, "N": y2_, "W": x1_, "E": x2_}[sd_]; lo_, hi_ = _rng[o_]
+                    e0_, e1_ = ("W", "E") if o_ == "x" else ("S", "N"); gone_ = []
+                    for l in [l for l in LINES if l["level"] == F and LEV(l) == lev_ and l["orient"] == o_ and abs(l["fixed"] - f_) < 0.02 and l["mat"] != ST and min(hi_, l["b"]) - max(lo_, l["a"]) > 0.05]:
+                        for bnd_, ws_ in ((lo_, e0_), (hi_, e1_)):        # a span reaching past the pool corner: a new support on the end wall's top
+                            sx_ = [s_[1] for s_ in l["sups"]]; i_ = sum(1 for q_ in sx_ if q_ < bnd_)
+                            if any(abs(q_ - bnd_) < 0.05 for q_ in sx_) or i_ == 0 or i_ == len(sx_): continue
+                            l["sups"].insert(i_, ("PW:%s:%s" % (p_["id"], ws_), bnd_)); l["marks"].insert(i_ - 1, l["marks"][i_ - 1])
+                            for k__ in [k__ for k__ in list((EDITS.get("sec") or {})) if k__.rsplit("-", 1)[0] == l["id"]]: EDITS["sec"].pop(k__)
+                            def _sh(q__, i__=i_, lid__=l["id"]):     # span ids of this line after the split (the split span → both halves)
+                                n__ = int(q__.rsplit("-", 1)[1]); return ["%s-%d" % (lid__, n__)] if n__ < i__ else (["%s-%d" % (lid__, n__), "%s-%d" % (lid__, n__ + 1)] if n__ == i__ else ["%s-%d" % (lid__, n__ + 1)])
+                            EDITS["delSpans"] = [y__ for q__ in (EDITS.get("delSpans") or []) for y__ in (_sh(q__) if q__.rsplit("-", 1)[0] == l["id"] else [q__])]
+                            if l["id"] in REL_IN:
+                                rr__ = REL_IN[l["id"]]; rr__["pin"] = [int(v__) + (1 if int(v__) >= i_ else 0) for v__ in rr__.get("pin", [])]; rr__["free"] = [int(v__) + (1 if int(v__) >= i_ else 0) for v__ in rr__.get("free", [])]
+                            note_.append("คาน %s: เพิ่มจุดรองรับบนหัวผนังสระด้าน %s ที่ %.2f ม. (ปลายช่วงที่เหลือนอกสระ)" % (l["id"], ws_, bnd_))
+                        sx_ = [s_[1] for s_ in l["sups"]]
+                        for k_ in range(len(sx_) - 1):
+                            a_ = min(l["a"], sx_[0]) if k_ == 0 else sx_[k_]; b_ = max(l["b"], sx_[k_ + 1]) if k_ == len(sx_) - 2 else sx_[k_ + 1]
+                            if a_ >= lo_ - 0.05 and b_ <= hi_ + 0.05: gone_.append(("%s-%d" % (l["id"], k_ + 1), l["id"], a_, b_))
+                    if not gone_: note_.append("ลบคานขอบด้าน %s: ไม่มีช่วงคานบนผนังด้านนี้" % sd_); continue
+                    EDITS["delSpans"] = list(EDITS.get("delSpans") or []) + [g_[0] for g_ in gone_ if g_[0] not in (EDITS.get("delSpans") or [])]
+                    gl_ = {g_[1] for g_ in gone_}
+                    def _act(l__, pos__):                   # still on a span of l that stays
+                        sx__ = [s_[1] for s_ in l__["sups"]]
+                        for k__ in range(len(sx__) - 1):
+                            a__ = min(l__["a"], sx__[0]) if k__ == 0 else sx__[k__]; b__ = max(l__["b"], sx__[k__ + 1]) if k__ == len(sx__) - 2 else sx__[k__ + 1]
+                            if a__ - 0.02 <= pos__ <= b__ + 0.02 and "%s-%d" % (l__["id"], k__ + 1) not in EDITS["delSpans"]: return True
+                        return False
+                    moved_ = []
+                    for g in LINES:                         # beams resting on a removed span → on the wall top
+                        for j_, (s0_, q_) in enumerate(g["sups"]):
+                            if s0_ in gl_ and not _act(LN[s0_], g["fixed"]): g["sups"][j_] = ("PW:%s:%s" % (p_["id"], sd_), q_); moved_.append(g["id"])
+                    r_["rim_del"].append(dict(side=sd_, spans=[g_[0] for g_ in gone_], seg=[(g_[1], g_[2], g_[3]) for g_ in gone_], beams=moved_))
+                    note_.append("ลบคานขอบบนผนังสระด้าน %s: %s — ผนังรับแทน%s ; น้ำหนักพื้น/ผนังบนช่วงนั้นลงคาน PB ใต้ผนัง" % (sd_, ", ".join(g_[0] for g_ in gone_), (" ; คาน %s ย้ายไปฝากบนผนัง" % ", ".join(moved_)) if moved_ else ""))
+                r_["drop_h"] = max(0.0, _bh[1] - r_["tb"]); r_["pb"] = _bh
+                note_.append("สระจม (คานรับสระอัตโนมัติ): คาน PB %d แนว (%s) หลังคาน +%.2f ม. %dx%d ซม. ตามแนวเสา เสาถึงเสา%s" % (
+                    len(r_["low_lines"]), ", ".join(r_["low_lines"]), _zl, round(_bh[0] * 100), round(_bh[1] * 100), " ; คานขอบสระระดับพื้นคงไว้รับพื้นรอบสระ" if not r_.get("rim_del") else ""))
+            _mid = []
+        for c_ in COLS:
+            if c_ in DEL_COLS: continue
+            cx_, cy_ = cxy(c_)
+            if x1_ + r_["tw"] / 2 + 0.05 < cx_ < x2_ - r_["tw"] / 2 - 0.05 and y1_ + r_["tw"] / 2 + 0.05 < cy_ < y2_ - r_["tw"] / 2 - 0.05:
+                top_ = (COLTOP(c_) if EXPL else (1 if c_ in NO_UPPER else NSTORY + 1))
+                if top_ > lev_: r_["cols_in"].append(c_); ok_ = False; note_.append("เสา %s ทะลุสระขึ้นไปชั้นบน — ย้ายสระหรือย้ายเสา" % c_)
+                elif r_["sunk"] and top_ == lev_: r_["cols_in"].append(c_); note_.append("สระจม: เสา %s ต้องหยุดที่ท้องพื้นสระ (+%.2f)" % (c_, r_["z"] - r_["H"] - r_["tb"]))
+        if r_["sunk"]:
+            zb_ = r_["z"] - r_["H"] - r_["tb"] - r_["drop_h"]                    # lowest point under the pool (base or dropped beam soffit)
+            zlo_ = LEVZ[lev_ - 1] if (EXPL and lev_ > 1) else None                   # sunk into the ground-beam level: below is soil
+            cmin_ = float(p_["clear_min"]) if p_.get("clear_min") is not None else 2.10      # 0 = no clear-height check (only reported)
+            if zlo_ is not None and cmin_ <= 0:
+                r_["clear"] = zb_ - zlo_; r_["clear_min"] = 0.0
+                note_.append("สระจม: ระยะจากใต้%s (+%.2f) ถึงพื้นชั้นล่าง (+%.2f) = %.2f ม. (ไม่ได้ตรวจ — ระยะใต้สระขั้นต่ำ = 0)" % ("คานรับสระ" if (mode_ == "auto" and r_["drop_h"]) else "พื้นสระ", zb_, zlo_, zb_ - zlo_))
+            elif zlo_ is not None:
+                r_["clear"] = zb_ - zlo_; r_["clear_min"] = cmin_
+                r_["checks"].append(("สระจม: ระยะจากใต้%s (+%.2f) ถึงพื้นชั้นล่าง (+%.2f) = %.2f ≥ %.2f ม." % (("คานรับสระ" if mode_ == "auto" else "คานที่ลดระดับ") if r_["drop_h"] else "พื้นสระ", zb_, zlo_, r_["clear"], cmin_), r_["clear"] >= cmin_ - 1e-6))
+                if r_["clear"] < cmin_ - 1e-6: r_["ok"] = False
+            else: note_.append("สระจมที่ระดับคานคอดิน: ตัวสระอยู่ในดิน — ตรวจแรงดันดิน/น้ำใต้ดินเพิ่มเติม")
+        if not ok_: r_["ok"] = False; r_["checks"] = [("วางสระ: " + " ; ".join(n_ for n_ in note_ if "ทะลุ" in n_), False)] + r_["checks"]; r_["placed"] = True
+        xs_ = sorted({x1_, x2_} | {l["fixed"] for l in _mid if l["orient"] == "y"} | {v_ for v_ in (r_.get("pb_ax") or {}).get("y", []) if x1_ + 0.02 < v_ < x2_ - 0.02})
+        ys_ = sorted({y1_, y2_} | {l["fixed"] for l in _mid if l["orient"] == "x"} | {v_ for v_ in (r_.get("pb_ax") or {}).get("x", []) if y1_ + 0.02 < v_ < y2_ - 0.02})
+        keep_ = []
+        for z in SLABS:
+            if int(z.get("lev") or 1) != lev_: keep_.append(z); continue
+            ov_ = max(0.0, min(z["x"][1], x2_) - max(z["x"][0], x1_)) * max(0.0, min(z["y"][1], y2_) - max(z["y"][0], y1_))
+            ar_ = (z["x"][1] - z["x"][0]) * (z["y"][1] - z["y"][0])
+            if ov_ >= 0.5 * ar_: r_["replaced"].append(z["id"]); continue
+            if ov_ > 1e-6: note_.append("พื้น %s ทับขอบสระบางส่วน — ตรวจแนวสระ" % z["id"])
+            keep_.append(z)
+        SLABS[:] = keep_
+        k_ = 0
+        for i_ in range(len(xs_) - 1):
+            for j_ in range(len(ys_) - 1):
+                k_ += 1; cid_ = "%s-%d" % (p_["id"], k_)
+                SLABS.append(dict(id=cid_, mark="PL", kind="twoway", x=(xs_[i_], xs_[i_ + 1]), y=(ys_[j_], ys_[j_ + 1]), span="2", room="สระว่ายน้ำ %s" % p_["id"],
+                                  top=r_["z"], qD=r_["qD"], qL=0.0, t=r_["tb"], pool=p_["id"], **({"lev": lev_} if (EXPL and lev_ > 1) else {}),
+                                  **({"elv": MID, "ez": r_["z"] - r_["H"]} if r_["low_lines"] else {})))
+                r_["cells"].append(cid_)
+        if r_["low_lines"]:                     # walls stand on the pool beams of the 4 sides
+            for lid_ in r_["low_lines"]:
+                l_ = LN[lid_]
+                for o_, fs_, (lo_, hi_) in (("x", (y1_, y2_), (x1_, x2_)), ("y", (x1_, x2_), (y1_, y2_))):      # water pressure: the wall base moment (service, the largest along the wall) twists the PB under it
+                    if l_["orient"] == o_ and min(abs(l_["fixed"] - fs_[0]), abs(l_["fixed"] - fs_[1])) < 0.02:
+                        tq_ = float((r_.get("W") or {}).get(o_, {}).get("Mv_in", 0.0))
+                        if tq_ > 0:
+                            _POOL_TQ.append((lid_, max(l_["a"], lo_), min(l_["b"], hi_), tq_, "POOL-" + p_["id"]))
+                            note_.append("คาน %s รับแรงบิดจากแรงดันน้ำที่โคนผนัง %.0f กก.-ม./ม. (ค่ามากสุดของผนัง ใช้ตลอดความยาวสระ)" % (lid_, tq_))
+                if l_["orient"] == "x" and min(abs(l_["fixed"] - y1_), abs(l_["fixed"] - y2_)) < 0.02: l_["D"].append((max(l_["a"], x1_), min(l_["b"], x2_), r_["wall_w"], "POOL-" + p_["id"]))
+                if l_["orient"] == "y" and min(abs(l_["fixed"] - x1_), abs(l_["fixed"] - x2_)) < 0.02: l_["D"].append((max(l_["a"], y1_), min(l_["b"], y2_), r_["wall_w"], "POOL-" + p_["id"]))
+        else:
+            for P_ in (Pl_, Pr_, Pb_, Pt_):
+                for l_, a_, b_ in P_: l_["D"].append((a_, b_, r_["wall_w"], "POOL-" + p_["id"]))
+        ADD_LOG.append("สระว่ายน้ำ %s ระดับ +%.2f X %.2f–%.2f, Y %.2f–%.2f ม. น้ำลึก %.2f ม. ผนัง %.2f / พื้น %.2f ม.%s ; แทนพื้น %s" % (
+            p_["id"], r_["z"], x1_, x2_, y1_, y2_, r_["Hw"], r_["tw"], r_["tb"], " (สระจมลดระดับพื้น)" if r_["sunk"] else "", ", ".join(r_["replaced"]) or "-"))
+    POOLS.append(r_)
+POOL_CELLS = {z["id"]: z["pool"] for z in SLABS if z.get("pool")}
+
 # stair (no detail drawing): flight between line 2 and beam y = 4.19, run 1.19 m -> half to each beam
 STAIRS = []
 STAIRS = [s_ for s_ in STAIRS if s_[0] in LN]
@@ -502,11 +815,12 @@ def slab_steps(lo, hi, cap, n=NSTEP):
         a_, b_ = lo + L_ * i / n, lo + L_ * (i + 1) / n; out.append((a_, b_, (F(b_) - F(a_)) / (b_ - a_)))
     return out
 _SWLG = [(w_["id"], g_) for w_ in _swl_.values() if not w_.get("deleted") for g_ in __import__("shearwall").legs_of(w_)]
-def _edge_parts(o_, f_, lo_, hi_, lv_=1):
+def _EL(s): return (s.get("elv", F), s.get("ez"))      # beam level of a slab's edges: floor ; pool base on its own beams (sunk pool, auto beams) → mid lines at z
+def _edge_parts(o_, f_, lo_, hi_, lv_=1, lvl_=F, ez_=None):
     """slab edge → [(line | ("W", wall), a, b)] : the beam line under it, else beam pieces + shear-wall legs that together cover it (wallcut)"""
-    try: return [(find_line(F, o_, f_, lo_, hi_, lv_), lo_, hi_)]
+    try: return [(find_line(lvl_, o_, f_, lo_, hi_, lv_, ez_), lo_, hi_)]
     except ValueError:
-        if not _SWLG: raise
+        if not _SWLG or lvl_ != F: raise
     P_ = []
     for l in LINES:
         _lint = all(str(s_).startswith("WS:") for s_, _p in l["sups"])           # lintel over a lift door / wall opening: on the wall axis, ≤ half a wall + 0.15 m off the slab edge
@@ -527,13 +841,17 @@ def _edge_parts(o_, f_, lo_, hi_, lv_=1):
         cur = max(cur, b_)
     if cur < hi_ - tg_: raise ValueError((F, o_, f_, lo_, hi_))
     return P_
-def _edge_put(parts, steps, qD, qL, sid):
-    """uniform-stepped edge load [(a, b, g)] (g = tributary width) on the parts of an edge: beams get the load items, walls the resultant"""
+SW_GSRC = {}                     # wall → {slab: [D, L]} : the slab-edge share of SW_GRAV (FEM: replaced by the plate reactions on the wall)
+def _edge_put(parts, steps, qD, qL, sid, m=1):
+    """uniform-stepped edge load [(a, b, g)] (g = tributary width) on the parts of an edge: beams get the load items, walls the resultant
+    (m = storeys: a slab of the typical plan bears on the wall on every floor)"""
     for (t_, a0, b0) in parts:
         for (a_, b_, g_) in steps:
             u0, u1 = max(a_, a0), min(b_, b0)
             if u1 - u0 <= 1e-9: continue
-            if isinstance(t_, tuple): w_ = SW_GRAV.setdefault(t_[1], [0.0, 0.0]); w_[0] += qD * g_ * (u1 - u0); w_[1] += qL * g_ * (u1 - u0)
+            if isinstance(t_, tuple):
+                w_ = SW_GRAV.setdefault(t_[1], [0.0, 0.0]); w_[0] += qD * g_ * (u1 - u0) * m; w_[1] += qL * g_ * (u1 - u0) * m
+                v_ = SW_GSRC.setdefault(t_[1], {}).setdefault(sid, [0.0, 0.0]); v_[0] += qD * g_ * (u1 - u0) * m; v_[1] += qL * g_ * (u1 - u0) * m
             else: t_["D"].append((u0, u1, qD * g_, sid)); t_["L"].append((u0, u1, qL * g_, sid))
 def _slab_ok(s):                 # upper-level slabs (6D): every edge the load goes to must be a beam of that level, else the slab is dropped (reported)
     x1, x2 = s["x"]; y1_, y2_ = s["y"]; Sx, Sy = x2 - x1, y2_ - y1_; lv_ = s.get("lev", 1)
@@ -543,7 +861,7 @@ def _slab_ok(s):                 # upper-level slabs (6D): every edge the load g
         if m_ < 0.5: E_ = [e_ for e_ in E_ if (e_[3] - e_[2]) >= max(Sx, Sy) - 1e-9]
     else: return True
     try:
-        for o_, f_, lo_, hi_ in E_: _edge_parts(o_, f_, lo_, hi_, lv_)
+        for o_, f_, lo_, hi_ in E_: _edge_parts(o_, f_, lo_, hi_, lv_, *_EL(s))
         return True
     except ValueError: return False
 if EXPL or PLAN_LOG or _SWLG:                             # also level-1 slabs once the 2D plan review removed beams / walls cut them
@@ -558,25 +876,36 @@ for _i, _a in enumerate(SLABS):
         if _a.get("lev", 1) == _b.get("lev", 1) and min(_a["x"][1], _b["x"][1]) - max(_a["x"][0], _b["x"][0]) > 0.05 and min(_a["y"][1], _b["y"][1]) - max(_a["y"][0], _b["y"][0]) > 0.05:
             SLAB_OVL.append((_a["id"], _b["id"]))
 if SLAB_OVL: ADD_LOG.append("พื้นซ้อนกัน (คิดน้ำหนักซ้ำ): " + ", ".join("%s × %s" % p_ for p_ in SLAB_OVL) + " — ลบแผ่นใดแผ่นหนึ่ง")
+_drop_ = []
+for s in SLABS:                                              # one-way slab whose bearing edges have no beam (import slivers, e.g. inside a stair box) → left out, noted
+    if s["kind"] != "plank": continue
+    try:
+        for e_ in ((("y", s["x"][0], *s["y"]), ("y", s["x"][1], *s["y"])) if s["span"] == "x" else (("x", s["y"][0], *s["x"]), ("x", s["y"][1], *s["x"]))):
+            _edge_parts(e_[0], e_[1], e_[2], e_[3], s.get("lev", 1), *_EL(s))
+    except ValueError: _drop_.append(s["id"])
+if _drop_:
+    SLABS[:] = [z for z in SLABS if z["id"] not in _drop_]
+    ADD_LOG.append("พื้นทางเดียวที่ขอบรับน้ำหนักไม่มีคาน (ตัดออก): " + ", ".join(_drop_) + " — ตรวจแบบ/เพิ่มคาน")
 for s in SLABS:
     x1, x2 = s["x"]; y1_, y2_ = s["y"]
     qD_slab, qL_slab = s.get("qD", qD0), s.get("qL", qL0)
+    _msw = (1 + NSUSP) if (not EXPL and NSTORY > 1 and int(s.get("lev", 1) or 1) == 1) else 1
     if s.get("open"):                                        # lift-shaft opening in the panel (wallcut): its area carries no load
         _o = s["open"]; _fo = max(0.0, 1.0 - (_o[2] - _o[0]) * (_o[3] - _o[1]) / max((x2 - x1) * (y2_ - y1_), 1e-9)); qD_slab, qL_slab = qD_slab * _fo, qL_slab * _fo
     if s["kind"] == "plank":
         if s["span"] == "x":
             span = x2 - x1
             for xx in (x1, x2):
-                _pp = _edge_parts("y", xx, y1_, y2_, s.get("lev", 1)); l = next((t_ for t_, _a, _b in _pp if not isinstance(t_, tuple)), None)
+                _pp = _edge_parts("y", xx, y1_, y2_, s.get("lev", 1), *_EL(s)); l = next((t_ for t_, _a, _b in _pp if not isinstance(t_, tuple)), None)
                 wD, wL = qD_slab * span / 2, qL_slab * span / 2
-                _edge_put(_pp, [(y1_, y2_, span / 2)], qD_slab, qL_slab, s["id"])
+                _edge_put(_pp, [(y1_, y2_, span / 2)], qD_slab, qL_slab, s["id"], _msw)
                 SLAB_TO_BEAM.append((s["id"], l["id"] if l else "ผนัง", y1_, y2_, wD, wL))
         else:
             span = y2_ - y1_
             for yy in (y1_, y2_):
-                _pp = _edge_parts("x", yy, x1, x2, s.get("lev", 1)); l = next((t_ for t_, _a, _b in _pp if not isinstance(t_, tuple)), None)
+                _pp = _edge_parts("x", yy, x1, x2, s.get("lev", 1), *_EL(s)); l = next((t_ for t_, _a, _b in _pp if not isinstance(t_, tuple)), None)
                 wD, wL = qD_slab * span / 2, qL_slab * span / 2
-                _edge_put(_pp, [(x1, x2, span / 2)], qD_slab, qL_slab, s["id"])
+                _edge_put(_pp, [(x1, x2, span / 2)], qD_slab, qL_slab, s["id"], _msw)
                 SLAB_TO_BEAM.append((s["id"], l["id"] if l else "ผนัง", x1, x2, wD, wL))
     elif s["kind"] == "twoway":
         Sx, Sy = x2 - x1, y2_ - y1_
@@ -589,8 +918,8 @@ for s in SLABS:
                 if E_ < Lg - 1e-9 or (abs(Sx - Sy) < 1e-9 and o_ == "x"): continue
                 steps = [(lo_, hi_, S / 2.0)]
             else: steps = slab_steps(lo_, hi_, S / 2.0)
-            _pp = _edge_parts(o_, f_, lo_, hi_, s.get("lev", 1)); l = next((t_ for t_, _a, _b in _pp if not isinstance(t_, tuple)), None) or dict(id="ผนัง")
-            _edge_put(_pp, steps, qD_slab, qL_slab, s["id"])
+            _pp = _edge_parts(o_, f_, lo_, hi_, s.get("lev", 1), *_EL(s)); l = next((t_ for t_, _a, _b in _pp if not isinstance(t_, tuple)), None) or dict(id="ผนัง")
+            _edge_put(_pp, steps, qD_slab, qL_slab, s["id"], _msw)
             gm = sum((b_ - a_) * g_ for a_, b_, g_ in steps) / (hi_ - lo_)          # mean intensity of the edge (report table)
             SLAB_TO_BEAM.append((s["id"], l["id"], lo_, hi_, qD_slab * gm, qL_slab * gm))
 
@@ -618,12 +947,14 @@ if NSTORY > 1 and not EXPL:
         for (lid_, a_, b_, wD_, wL_, src_) in _it: UPPER_ITEMS.setdefault(lid_, []).append((a_, b_, wD_, wL_, src_))
         UPPER_GS.append(s["id"])
     if UPPER_GS: ADD_LOG.append("ชั้น 2–%d: พื้นวางบนดินชั้น 1 (%s) เป็นพื้นแขวนหล่อในที่ S1 หนา %.2f ม. รับน้ำหนักลงคานทุกด้าน" % (NSTORY, ", ".join(UPPER_GS), SLAB_SEC["S1"]["t"]))
+_FEMSIDS = {z_["id"] for z_ in SLABS if z_["kind"] == "twoway" and not z_.get("open") and z_["id"] not in UPPER_GS}       # slabs that become plates under FEM
 
 # ---------------------------------------------------------------- CANTILEVER SLABS CS (cast in place, from the 3D page: edits.json "cs")
 # mode "balanced" (ก): root moment balanced by a continuous cast-in-place slab on the other side of the beam -> no torsion on the beam
 # mode "torsion"  (ข): no back-span -> root moment = torsion on the supporting beam (equilibrium torsion, designed per ACI 318 / EIT)
 CSLABS = []
 TORQ = {}                       # line id -> [(a, b, tD, tL, src)]  torque per metre along the beam (kg-m/m), service DL / LL
+for _lid, _a, _b, _t, _src in _POOL_TQ: TORQ.setdefault(_lid, []).append((_a, _b, _t, 0.0, _src))       # sunk pool walls: water pressure moment at the wall base (as DL, like the water weight)
 CORNER_TCOL = []                # (column id, level, axis, TD, TL) from corner panels (torque goes straight into the corner column)
 def _col_at(px, py):
     for c_ in COLS:
@@ -675,11 +1006,71 @@ if STAIR_EDIT:
     import stairs as _SA
     _zl = lambda lv: (LEVZ[int(lv[1:])] if isinstance(lv, str) and lv[:1] == "L" and lv[1:].isdigit() else GEO["floor_top"] + (GEO["col_h"] if lv == Rf else 0.0))
     _ll = [dict(id=l["id"], orient=l["orient"], fixed=l["fixed"], a=l["a"], b=l["b"], level=("L%d" % LEV(l)) if (EXPL and l["level"] == F and LEV(l) > 1) else l["level"]) for l in LN.values()]
+    _SLB_WHY = []
+    def _slb_clash(fls_, o_, fl_, a_, b_, zl_, bh_=0.40, bw_=0.20, head_=1.90):
+        # architecture check of a landing beam against the flights (twin of the page's sdBeamClash): the beam strip (fl ± bw/2, a..b) over a flight whose
+        #   walking line is below the beam with headroom < head, or under a flight whose slab would hit it ; the junction with the landing (|zw − zl| < 0.30) is skipped
+        for f_ in fls_:
+            W_ = f_.get("w") or 1.0; d_ = f_["d"]; run_ = max(f_["run"], 1e-6); n_ = max(2, int(round(run_ / 0.05)))
+            for i_ in range(n_ + 1):
+                s_ = run_ * i_ / n_; zw_ = f_["z0"] + (f_["z1"] - f_["z0"]) * s_ / run_
+                if abs(zw_ - zl_) < 0.30: continue
+                px_, py_ = f_["a"][0] + d_[0] * s_, f_["a"][1] + d_[1] * s_
+                al_, per_ = (px_, py_) if o_ == "x" else (py_, px_)
+                par_ = (d_[0] != 0) == (o_ == "x")                             # flight parallel to the beam: its width is across the beam ; else along it
+                wa_, wp_ = (0.0, W_ / 2) if par_ else (W_ / 2, 0.0)
+                if not (a_ - 1e-6 <= al_ + wa_ and al_ - wa_ <= b_ + 1e-6 and abs(per_ - fl_) < bw_ / 2 + wp_ - 0.02): continue
+                if (zw_ < zl_ and zl_ - bh_ - zw_ < head_) or (zw_ > zl_ and zw_ - 0.30 < zl_): return True
+        return False
+    def _slb_sups(o_, f_, a_, b_, z_, reach=4.0, tol=0.30, fls_=()):   # a landing beam: put on the nearest COLUMN LINE (≤ tol off the landing edge, so it frames into the column centres),
+        on_ = []                                              #   from the nearest column each way (≤ reach past the landing edge), through the columns on its way
+        for c_ in COLS:
+            if c_ in DEL_COLS or c_ in NO_UPPER: continue
+            if EXPL and LEVZ.get(COLTOP(c_), 1e9) < z_ - 1e-6: continue          # the column must reach the landing level
+            x_, y_ = cxy(c_); off_, at_ = (y_, x_) if o_ == "x" else (x_, y_)
+            if abs(off_ - f_) <= tol: on_.append((c_, at_, off_))
+        for fl_ in sorted({round(q_[2], 3) for q_ in on_}, key=lambda v_: abs(v_ - f_)):
+            ln_ = [(c_, at_) for c_, at_, off_ in on_ if abs(off_ - fl_) <= 0.06]
+            lo_ = [q_ for q_ in ln_ if a_ - reach - 1e-6 <= q_[1] <= a_ + 0.05]; hi_ = [q_ for q_ in ln_ if b_ - 0.05 <= q_[1] <= b_ + reach + 1e-6]
+            if not lo_ or not hi_: continue
+            c1_ = max(lo_, key=lambda q_: q_[1]); c2_ = min(hi_, key=lambda q_: q_[1])
+            if c2_[1] - c1_[1] <= 0.30: continue
+            if fls_ and _slb_clash(fls_, o_, fl_, c1_[1], c2_[1], z_): _SLB_WHY.append((o_, fl_, c1_[0], c2_[0])); continue      # this column line runs over / under a flight: not here
+            mid_ = sorted((q_ for q_ in ln_ if c1_[1] + 0.05 < q_[1] < c2_[1] - 0.05), key=lambda q_: q_[1])      # columns the beam passes on its way: supports too
+            return [c1_] + mid_ + [c2_], fl_
+        return None
     for _st in STAIR_EDIT:
         try:
-            _d = _SA.design(_st, _ll, _zl, MAT, LOAD, KD, KL, PHI_B, PHI_V, {6: 0.283, 9: 0.636, 12: 1.131, 16: 2.011}, fu, vc1)
+            _g0 = _SA.geometry(_st) if _st.get("type") in ("L", "U") else None
+            if not [q_ for q_ in (_st.get("lbeams") or []) if q_ in ("x-", "x+", "y-", "y+")] and _g0 and _g0["landings"]:      # no side chosen: the side across from flight 1 (as stairs.design) — onto a column line too when one is there
+                _d0 = _g0["flights"][0]["d"]; _st = dict(_st, lbeams=[("x+" if _d0[0] > 0 else "x-") if _d0[0] != 0 else ("y+" if _d0[1] > 0 else "y-")])
+            if _st.get("lbeams"):                               # landing sides chosen on the page: which of them reach columns (frame beams) — the rest go on landing posts
+                _g0 = _g0 or _SA.geometry(_st); _ls = {}
+                if _g0["landings"]:
+                    _L0 = _g0["landings"][0]; _c, _hx, _hy = _L0["c"], _L0["sx"] / 2, _L0["sy"] / 2
+                    _SG = {"x-": ("y", _c[0] - _hx, _c[1] - _hy, _c[1] + _hy), "x+": ("y", _c[0] + _hx, _c[1] - _hy, _c[1] + _hy), "y-": ("x", _c[1] - _hy, _c[0] - _hx, _c[0] + _hx), "y+": ("x", _c[1] + _hy, _c[0] - _hx, _c[0] + _hx)}
+                    for _q in _st["lbeams"]:
+                        if _q in _SG:
+                            del _SLB_WHY[:]; _ls[_q] = _slb_sups(*_SG[_q], _L0["z"], fls_=_g0["flights"])
+                            for _o, _f, _c1, _c2 in _SLB_WHY:
+                                ADD_LOG.append("บันได %s: คานชานพักด้าน %s ไม่วางบนแนวเสา %s–%s (แนว%s = %.2f) เพราะคานจะพาดผ่านช่วงบันได (ระยะหัวไม่พอ/ชนท้องบันได) — ใช้คานชานพักบนเสาตอม่อแทน" % (_st.get("id", "?"), _q, _c1, _c2, "Y" if _o == "x" else "X", _f))
+                _st = dict(_st, _lsup={k_: bool(v_) for k_, v_ in _ls.items()}, _lsc=_ls)
+            _d = _SA.design(_st, _ll, _zl, MAT, LOAD, KD, KL, PHI_B, PHI_V, {6: 0.283, 9: 0.636, 10: 0.785, 12: 1.131, 16: 2.011, 20: 3.142}, fu, vc1, fem=(ANALYSIS == "fem"))
         except Exception as _e:
             ADD_LOG.append("บันได %s: %s" % (_st.get("id", "?"), _e)); continue
+        for _q in _d.get("land_lines") or []:                  # landing beam of the frame: column to column at the landing level, carries its share of the landing
+            _cq = (_st.get("_lsc") or {}).get(_q["side"])
+            if not _cq: continue
+            _cc, _fl = _cq; _q = dict(_q, f=_fl, shift=round(_fl - _q["f"], 3))
+            _lid = "SLB-%s-%s" % (_d["id"], _q["side"].replace("+", "P").replace("-", "M")); SEC.setdefault("SLB", (0.20, 0.40))
+            _l = L_(_lid, MID, _q["o"], _q["f"], _cc[0][1], _cc[-1][1], [(c_, p_) for c_, p_ in _cc], ["SLB"] * (len(_cc) - 1), SEC["SLB"], "rc")
+            _l["z"] = round(_q["z"], 3); _l["stair"] = _d["id"]; _l["sw"] = SEC["SLB"][0] * SEC["SLB"][1] * MAT["gamma_c"]; _l["D"].append((_l["a"], _l["b"], _l["sw"], "SW"))
+            if EXPL: _l["lev"] = max([k_ for k_, z_ in LEVZ.items() if z_ <= _q["z"] + 1e-6] or [1])
+            _l["D"].append((max(_l["a"], _q["a"]), min(_l["b"], _q["b"]), _q["wD"], "STAIR")); _l["L"].append((max(_l["a"], _q["a"]), min(_l["b"], _q["b"]), _q["wL"], "STAIR"))
+            LINES.append(_l); LN[_lid] = _l
+            _tx = "คานชานพักด้าน %s = คาน %s ระดับ +%.2f แนว%s = %.2f ผ่านศูนย์กลางเสา %s%s" % (_q["side"], _lid, _q["z"], "Y" if _q["o"] == "x" else "X", _fl, "–".join(c_ for c_, _p in _cc),
+                   (" (เลื่อนจากขอบชานพัก %.2f ม. ให้เข้าแนวเสา — พื้นชานพักวางบนคาน)" % abs(_q["shift"])) if abs(_q["shift"]) > 0.005 else "")
+            ADD_LOG.append("บันได %s: %s" % (_d["id"], _tx)); _d["notes"].append(_tx)
         STAIR_DES.append(_d)
         for lid, a, b, wD, wL, src in _d["loads"]:
             LN[lid]["D"].append((a, b, wD, src)); LN[lid]["L"].append((a, b, wL, src))
@@ -744,7 +1135,31 @@ if ROOF_AUTO:
     _rl = [dict(id=l["id"], orient=l["orient"], fixed=l["fixed"], a=ROOF_SEL_LINES[l["id"]][0], b=ROOF_SEL_LINES[l["id"]][1], sups=ROOF_SEL_LINES[l["id"]][2]) for l in LN.values() if l["level"] == Rf and l["id"] in ROOF_SEL_LINES]
     ROOF_NOTE = ""
     _RREG = [r_ for r_ in (ROOF_EDIT.get("regions") or []) if r_.get("x") and r_.get("y")] if EXPL else []
-    if _RREG:
+    _RFP = [r_ for r_ in (ROOF_EDIT.get("fp") or []) if r_] if EXPL else []
+    if len(_RFP) > 1:                     # areas framed a few cm apart (snapped to different lines, e.g. 1.847 / 1.85): close the gap so the outline is one piece
+        _vx = sorted({round(float(v_), 3) for r_ in _RFP for v_ in (r_[0], r_[2])}); _vy = sorted({round(float(v_), 3) for r_ in _RFP for v_ in (r_[1], r_[3])})
+        def _snapv(v_, vs_):
+            v_ = float(v_); m_ = [u_ for u_ in vs_ if abs(u_ - v_) <= 0.06]; return max(m_) if m_ else v_
+        _RFP = [[_snapv(r_[0], _vx), _snapv(r_[1], _vy), _snapv(r_[2], _vx), _snapv(r_[3], _vy)] for r_ in _RFP]
+    if _RFP:
+        # multi-level building, one continuous roof over an L / T / U outline (edits.roof.fp = rectangles joined): hips, ridges and valleys of one
+        # roof surface, seated dz above the top-level beams, which carry it directly (same generator as the single-storey roof)
+        _ktop = NSTORY + 1; _dz = float(ROOF_EDIT.get("dz", 0.10)); _zs = LEVZ[_ktop] + _dz
+        _rlt = [dict(id=l["id"], orient=l["orient"], fixed=l["fixed"], a=l["a"], b=l["b"], sups=[q_[1] for q_ in l["sups"]]) for l in LN.values()
+                if l["level"] == F and LEV(l) == _ktop and l["mat"] != ST]
+        _rg0 = _RREG[0] if _RREG else {}
+        try:
+            ROOF_AUTO_RES = _RA.generate(_rlt, typ=_rg0.get("type") or ROOF_EDIT.get("type", "hip"), rdir=_rg0.get("rdir") or ROOF_EDIT.get("rdir", "x"), slope=LOAD["slope_deg"], ov=OV,
+                                         sp_r=SP_RAFTER, sp_p=SP_PURLIN, z_seat=_zs, qD=ROOF_D, qL=ROOF_L, shed_low=_rg0.get("shed_low") or ROOF_EDIT.get("shed_low", "y-"),
+                                         post_w=sprops(SEC_POST)["w"], mrdir=ROOF_EDIT.get("mrdir", "auto"), skip=ROOF_EDIT.get("del") or (), nopost=ROOF_EDIT.get("nopost") or (),
+                                         user=ROOF_EDIT.get("user") or (), h_raf=SEC_RAFTER[1] / 100.0, fp=_RFP)
+            ADD_LOG.append("หลังคาเหล็กผืนเดียวตามขอบเขต %s บนคานระดับบนสุด สูงกว่าหลังคาน %.2f ม. (+%.2f)" % (
+                " + ".join("X %.2f–%.2f × Y %.2f–%.2f" % tuple(_RA._rect(r_)[i] for i in (0, 2, 1, 3)) for r_ in _RFP), _dz, _zs))
+        except ValueError as e_:
+            ADD_LOG.append("หลังคาผืนเดียวตามขอบเขตที่กำหนด: สร้างไม่ได้ — %s" % e_)
+            ROOF_AUTO_RES = _RA.generate(_rlt, typ="none", z_seat=_zs, fp=_RFP)
+        GEO["z_roof_seat"] = _zs
+    elif _RREG:
         # multi-level building: steel roof(s) over the areas the user framed on the top level, seated ROOF dz (≈ 0.10 m) above the top beams
         # (short posts on the beams) ; each area = its own roof from the top-level beams inside it (clipped), the results are merged
         _ktop = NSTORY + 1; _dz = float(ROOF_EDIT.get("dz", 0.10)); _zs = LEVZ[_ktop] + _dz; _parts = []
@@ -838,11 +1253,23 @@ if ROOF_AUTO:
                                  shed_low=ROOF_EDIT.get("shed_low", "y-"), post_w=sprops(SEC_POST)["w"], mrdir=ROOF_EDIT.get("mrdir", "auto"),
                                  skip=ROOF_EDIT.get("del") or (), nopost=ROOF_EDIT.get("nopost") or (), user=ROOF_EDIT.get("user") or (), h_raf=SEC_RAFTER[1] / 100.0)
         _ra_typ = "none" if FLAT_ON else ROOF_EDIT.get("type", "hip")
+        # columns that reach the roof (not cut at the floor / pedestal only / deleted ; only the chosen ones when the roof is limited to some columns)
+        _xc0 = set(_E0.get("delCols") or []) | set(_E0.get("delColTop") or []) | set(NO_UPPER)
+        ROOF_COLS = [(c_, EXTRA_COLS[c_][0], EXTRA_COLS[c_][1]) for c_ in COLS if c_ in EXTRA_COLS and c_ not in _xc0 and (not ROOF_EDIT.get("cols") or c_ in ROOF_EDIT["cols"])]
+        ROOF_FP0 = _RA.default_fp(_rl, ROOF_COLS) if _rl or ROOF_COLS else []
+        _fp = [r_ for r_ in (ROOF_EDIT.get("fp") or []) if r_] or ROOF_FP0
+        _ra_kw.update(fp=_fp or None, cols=ROOF_COLS, bare=bool(ROOF_EDIT.get("bare")))
+        if ROOF_EDIT.get("fp"): ADD_LOG.append("ขอบเขตหลังคา (กำหนดเอง): " + " + ".join("X %.2f–%.2f × Y %.2f–%.2f" % tuple(_RA._rect(r_)[i] for i in (0, 2, 1, 3)) for r_ in _fp))
+        if ROOF_EDIT.get("bare"): ADD_LOG.append("หลังคาโหมดวาดเอง: สร้างเฉพาะผิวหลังคา อกไก่/ตะเข้ และคานเหล็กขอบ — จันทัน แป คานรับจันทัน เสาดั้ง ใช้ชิ้นที่ผู้ใช้วาด")
         try: ROOF_AUTO_RES = _RA.generate(_rl, typ=_ra_typ, **_ra_kw)
         except ValueError as _e:                  # no closed roof outline from the roof beams (e.g. a misread plan) → no auto roof instead of stopping the whole run
             if _ra_typ == "none": raise
+            _ra_kw["fp"] = None
             ADD_LOG.append("หลังคาอัตโนมัติ: %s — ไม่สร้างโครงหลังคา (ตรวจมาตราส่วน/คานหลังคาจากแบบ แล้วเลือกรูปแบบหลังคาในหน้าโมเดลอีกครั้ง)" % _e)
             ROOF_AUTO_RES = _RA.generate(_rl, typ="none", **_ra_kw)
+    ROOF_AUTO_RES.setdefault("fp0", globals().get("ROOF_FP0") or []); ROOF_AUTO_RES.setdefault("rcols", [list(c_) for c_ in (globals().get("ROOF_COLS") or [])])
+    for _lv, _m in (ROOF_AUTO_RES["stats"].get("check") or []):
+        if _lv in ("ng", "warn"): ADD_LOG.append("ตรวจความครบของโครงหลังคา: %s%s" % ("✗ " if _lv == "ng" else "⚠ ", _m))
     if ROOF_EDIT.get("nopost"): ADD_LOG.append("ลบเสาดั้ง %d ต้น (น้ำหนักถ่ายไปจุดรองรับข้างเคียง)" % len(ROOF_EDIT["nopost"]))
     if ROOF_EDIT.get("user"): ADD_LOG.append("ชิ้นส่วนหลังคาที่ผู้ใช้วาด %d ชิ้น: %s" % (len(ROOF_EDIT["user"]), ", ".join("%s(%s)" % (u.get("id"), u.get("kind")) for u in ROOF_EDIT["user"][:20])))
     if ROOF_EDIT.get("del"): ADD_LOG.append("ลบชิ้นส่วนหลังคา %d ชิ้น: %s" % (len(ROOF_EDIT["del"]), ", ".join(ROOF_EDIT["del"][:20])))
@@ -907,6 +1334,15 @@ EDIT_LOG = list(ADD_LOG)
 def _span_range(span_id):
     lid, k = span_id.rsplit("-", 1); l = LN[lid]; k = int(k) - 1
     return lid, l["sups"][k][1], l["sups"][k + 1][1]
+def _span_ok(span_id):
+    try:
+        lid, k = span_id.rsplit("-", 1); return lid in LN and 0 <= int(k) - 1 < len(LN[lid]["sups"]) - 1
+    except (ValueError, TypeError): return False
+for _key in ("sec",):                                   # edits of a span whose beam line is gone (deleted on the plan page / re-split) are dropped, reported
+    _gone = [q_ for q_ in (EDITS.get(_key) or {}) if not _span_ok(q_)]
+    for q_ in _gone: EDITS[_key].pop(q_); EDIT_LOG.append("หน้าตัดที่แก้ไว้ของคาน %s ไม่ใช้แล้ว — ไม่มีช่วงคานนี้ในโมเดล (ถูกลบ/แบ่งใหม่)" % q_)
+_gone = [q_ for q_ in (EDITS.get("del") or {}) if q_.rsplit("-", 1)[0] not in LN]
+for q_ in _gone: EDITS["del"].pop(q_); EDIT_LOG.append("การลบน้ำหนัก %s ไม่ใช้แล้ว — ไม่มีคานนี้ในโมเดล" % q_)
 for sid_, v in EDITS.get("sec", {}).items():          # self-weight correction when b/h changed
     lid, x1, x2 = _span_range(sid_); l = LN[lid]
     dsw = v["b"] / 100 * v["h"] / 100 * MAT["gamma_c"] - l["sw"]
@@ -967,8 +1403,17 @@ def solve_line(l, Dseg, Lseg, PD, PL, pins=(), free=()):
     hn = set(sup_nodes[i] for i in pins if 0 < i < ns - 1 and i not in set(free))   # released interior supports -> hinge (M = 0)
     root_fix = []                                                                  # cantilever on a single remaining support -> fixed root
     if free and len(act) == 1: root_fix = [sup_nodes[act[0]]]; hn.discard(sup_nodes[act[0]])
-    rel = [2 if (i + 1) in hn else (1 if i in hn else 0) for i in range(n - 1)]
     actE = [not in_gap((xs[i] + xs[i + 1]) / 2) for i in range(n - 1)]
+    if GAP:                                                                        # a part cut off by a deleted span that keeps one support (a cantilever left beside the gap) → fixed root there
+        sn_ = [sup_nodes[i] for i in act]; i_ = 0
+        while i_ < n - 1:
+            if not actE[i_]: i_ += 1; continue
+            j_ = i_
+            while j_ < n - 1 and actE[j_]: j_ += 1
+            on_ = sorted({q_ for q_ in sn_ if i_ <= q_ <= j_})
+            if len(on_) == 1 and on_[0] not in root_fix: root_fix.append(on_[0]); hn.discard(on_[0])
+            i_ = j_
+    rel = [2 if (i + 1) in hn else (1 if i in hn else 0) for i in range(n - 1)]
     eir = [span_EIrel(l, (xs[i] + xs[i + 1]) / 2) if actE[i] else 0.0 for i in range(n - 1)]       # relative EI per element (edited spans ; 0 in a deleted span)
     for i in range(n - 1):
         h = xs[i + 1] - xs[i]
@@ -1065,17 +1510,47 @@ def solve_line(l, Dseg, Lseg, PD, PL, pins=(), free=()):
     out["RLmax"] = np.clip(RLc, 0, None).sum(0)
     return out
 
+def _pw_tgt(sid):                  # "PW:<pool>:<side S|N|W|E>" = a beam end resting on the top of a pool wall → the beam PB under that wall
+    if not str(sid).startswith("PW:"): return None
+    q_ = str(sid).split(":"); r_ = next((p_ for p_ in POOLS if p_["id"] == q_[1]), None) if len(q_) >= 3 else None
+    if not r_ or q_[2] not in ("S", "N", "W", "E"): return None
+    o_, f_ = ("x", r_["y"][0 if q_[2] == "S" else 1]) if q_[2] in ("S", "N") else ("y", r_["x"][0 if q_[2] == "W" else 1])
+    return next((i_ for i_ in (r_.get("low_lines") or []) if i_ in LN and LN[i_]["orient"] == o_ and abs(LN[i_]["fixed"] - f_) < 0.02), None)
+PW_HITS = []
 def _solve_order(ids):              # a line is solved before every line it rests on (its reactions become point loads there)
     out, seen = [], set()
     def visit(i, stack=()):
         if i in seen or i in stack: return
-        for j in [m["id"] for m in LINES if m["id"] in ids and any(s_[0] == i for s_ in m["sups"])]: visit(j, stack + (i,))
+        for j in [m["id"] for m in LINES if m["id"] in ids and any(s_[0] == i or _pw_tgt(s_[0]) == i for s_ in m["sups"])]: visit(j, stack + (i,))
         seen.add(i); out.append(i)
     for i in ids: visit(i)
     return out
-ORDER = _solve_order([l["id"] for l in LINES if l["level"] == Rf]) + _solve_order([l["id"] for l in LINES if l["level"] == MID]) + \
+for p_ in POOLS:                 # removed rim spans (rim_del): their slab / wall / user loads go down the wall onto the PB under it
+    for rd_ in (p_.get("rim_del") or []):
+        t_ = _pw_tgt("PW:%s:%s" % (p_["id"], rd_["side"]))
+        if not t_: p_["checks"].append(("ลบคานขอบด้าน %s: ไม่พบคาน PB ใต้ผนัง" % rd_["side"], False)); p_["ok"] = False; continue
+        T_ = LN[t_]; srcs_ = set()
+        for lid_, a_, b_ in rd_["seg"]:
+            l = LN.get(lid_)
+            if not l: continue
+            for key_ in ("D", "L"):
+                keep_ = []
+                for it_ in l[key_]:
+                    u0_, u1_ = max(it_[0], a_), min(it_[1], b_)
+                    if it_[3] == "SW" or u1_ - u0_ <= 1e-6: keep_.append(it_); continue
+                    T_[key_].append((u0_, u1_) + tuple(it_[2:])); srcs_.add(str(it_[3]))
+                    if it_[0] < u0_ - 1e-6: keep_.append((it_[0], u0_) + tuple(it_[2:]))
+                    if it_[1] > u1_ + 1e-6: keep_.append((u1_, it_[1]) + tuple(it_[2:]))
+                l[key_] = keep_
+            for key_ in ("PD", "PL"):
+                mv_ = [q_ for q_ in l[key_] if a_ + 1e-6 < q_[0] < b_ - 1e-6]
+                T_[key_] += mv_; l[key_] = [q_ for q_ in l[key_] if q_ not in mv_]; srcs_ |= {str(q_[2]) for q_ in mv_}
+        rd_["to"] = t_; rd_["loads"] = sorted(srcs_)
+        if srcs_: p_["notes"].append("ด้าน %s: น้ำหนัก %s ย้ายจากคานขอบลงคาน %s" % (rd_["side"], ", ".join(sorted(srcs_)), t_))
+_PBI = {i_ for p_ in POOLS for i_ in (p_.get("low_lines") or [])}     # pool beams last: beams drawn onto a pool wall rest on them
+ORDER = _solve_order([l["id"] for l in LINES if l["level"] == Rf]) + _solve_order([l["id"] for l in LINES if l["level"] == MID and l["id"] not in _PBI]) + \
         [x_ for k_ in sorted({LEV(l) for l in LINES if l["level"] == F and LEV(l) > 1}, reverse=True) for x_ in _solve_order([l["id"] for l in LINES if l["level"] == F and LEV(l) == k_])] + \
-        _solve_order([l["id"] for l in LINES if l["level"] == F and LEV(l) == 1])   # roof first: a column standing on a ground beam passes its load down
+        _solve_order([l["id"] for l in LINES if l["level"] == F and LEV(l) == 1]) + _solve_order([l["id"] for l in LINES if l["id"] in _PBI])   # roof first: a column standing on a ground beam passes its load down
 # user-added beams (ADDED_LINES) are in LINES already and ordered by their supports above
 ORDER = [x for x in ORDER if x in LN]
 assert sorted(ORDER) == sorted(LN), set(LN) ^ set(ORDER)
@@ -1151,7 +1626,7 @@ for lid in ORDER:
     for (sid, xpos), RD, RL in zip(l["sups"], r["RD"], r["RL"]):
         if sid in COL_LOAD:
             k = "floor" if l["level"] == F else "roof"       # roof and mid-height beams load the column (and everything below it)
-            if l["level"] == F and LEV(l) > 1:              # 6D: a floor of its own level
+            if l["level"] in (F, MID) and LEV(l) > 1:       # 6D: a floor of its own level (a mid beam of that storey, e.g. under a sunk pool: same — page colLoads)
                 a_ = COL_LOAD[sid]["lv"].setdefault(LEV(l), [0.0, 0.0]); a_[0] += RD; a_[1] += RL
             else: COL_LOAD[sid][k + "D"] += RD; COL_LOAD[sid][k + "L"] += RL
             COL_LOAD[sid]["beams"].append((lid, RD, RL))
@@ -1163,6 +1638,9 @@ for lid in ORDER:
         elif sid in WALL_SUPS:                              # beam end on a shear wall / lift core: the wall carries it (typical floors × storeys)
             g_ = SW_GRAV.setdefault(WALL_SUPS[sid][2], [0.0, 0.0]); m_ = (1 + NSUSP) if (l["level"] == F and not EXPL and LEV(l) == 1 and NSTORY > 1) else 1
             g_[0] += RD * m_; g_[1] += RL * m_
+        elif str(sid).startswith("PW:"):                    # beam end on the top of a pool wall: the wall carries it down to the beam PB under it
+            t_ = _pw_tgt(sid); PW_HITS.append((sid, lid, l["fixed"], RD, RL, t_))
+            if t_: LN[t_]["PD"].append((l["fixed"], RD, lid)); LN[t_]["PL"].append((l["fixed"], RL, lid))
         elif sid not in LN: continue                        # "FREE" = cantilever tip (released support, no reaction)
         else:   # supported on another beam -> point load
             g = LN[sid]
@@ -1175,6 +1653,22 @@ for lid in ORDER:
         _g = LN[l["sups"][_act_[0]][0]]; _p = l["fixed"]
         TORQ.setdefault(_g["id"], []).append((max(_g["a"], _p - 0.10), min(_g["b"], _p + 0.10), _MD / 0.20, _ML / 0.20, lid))
         ADD_LOG.append("คานยื่น %s วางบนคาน %s — โมเมนต์โคน DL %.0f / LL %.0f กก.-ม. เป็นแรงบิดในคาน %s" % (lid, _g["id"], _MD, _ML, _g["id"]))
+for sid_, lid_, pos_, RD_, RL_, t_ in PW_HITS:          # pool wall as the support of a beam end: bearing under the beam end, load path to the PB beam
+    r_ = next((p_ for p_ in POOLS if p_["id"] == sid_.split(":")[1]), None)
+    if not r_: continue
+    Ru_ = KD * RD_ + KL * RL_; bb_ = LN[lid_]["b_"] * 100; tw_ = r_["tw"] * 100; A1_ = min(bb_, tw_) * min(bb_, tw_)
+    phB_ = PHI_C * 0.85 * r_["fc"] * A1_
+    r_.setdefault("on_wall", []).append(dict(beam=lid_, side=sid_.split(":")[2], pos=round(pos_, 3), RD=round(RD_, 1), RL=round(RL_, 1), Ru=round(Ru_, 1), to=t_, phiB=round(phB_, 1)))
+    if not t_: r_["checks"].append(("คาน %s ฝากบนผนังสระด้าน %s: ไม่พบคานรับสระ PB ใต้ผนัง (ใช้ได้กับสระจม + คานรับสระอัตโนมัติ)" % (lid_, sid_.split(":")[2]), False)); r_["ok"] = False; continue
+    r_["checks"].append(("คาน %s ฝากบนผนังสระด้าน %s: แรงกดใต้หัวคาน Ru %s ≤ φ·0.85f'c·A1 %s กก. (A1 = %.0f×%.0f ซม.)" % (lid_, sid_.split(":")[2], "{:,.0f}".format(Ru_), "{:,.0f}".format(phB_), min(bb_, tw_), min(bb_, tw_)), Ru_ <= phB_))
+    if bb_ > tw_ + 1e-6: r_["checks"].append(("คาน %s กว้าง %.0f > ผนังสระ %.0f ซม. — ขยายผนังหรือทำหัวเสาเอ็นรับคาน" % (lid_, bb_, tw_), False))
+    r_["notes"].append("คาน %s วางบนขอบบนผนังสระด้าน %s ที่ %.2f ม.: R = %.0f (DL) + %.0f (LL) กก. → ผ่านผนังลงคาน %s" % (lid_, sid_.split(":")[2], pos_, RD_, RL_, t_))
+    if not all(o_ for _t, o_ in r_["checks"]): r_["ok"] = False
+# roof loads straight onto column tops (steel eave beam resting on a column with no RC roof beam)
+for c, (D_, L_v) in ((ROOF_AUTO_RES or {}).get("CPTS") or {}).items():
+    if c not in COL_LOAD: continue
+    COL_LOAD[c]["roofD"] += D_; COL_LOAD[c]["roofL"] += L_v
+    ADD_LOG.append("น้ำหนักหลังคาลงหัวเสา %s โดยตรง (คานเหล็กขอบหลังคา): DL %s / LL %s กก." % (c, "{:,.0f}".format(D_), "{:,.0f}".format(L_v)))
 # point loads on column tops (3D page "cpl" = {col: {D, L}} kg) ; a pedestal-only column takes it at the floor level
 CPL = {}
 for c, v in (EDITS.get("cpl") or {}).items():
@@ -1346,10 +1840,14 @@ def phiMn(n, db, b, d):
     a = As * fy / (0.85 * fc * b)
     return PHI_B * As * fy * (d - a / 2) / 100.0  # kg-m
 
-def stirrup(Vu, b, d, Lspan):
+LEGS_TXT = {2: "", 3: " 3 ขา (ปลอก + เหล็กรัดกลาง)", 4: " 4 ขา (2 ปลอกซ้อน)"}
+def nleg_ok(nl, top, bot):
+    """legs of a beam stirrup set: 2 = one closed hoop ; 3 = hoop + one crosstie (needs ≥ 3 bars top and bottom) ; 4 = outer hoop + inner hoop (≥ 4 bars)"""
+    return nl == 2 or (nl in (3, 4) and min(top[0], bot[0]) >= nl)
+def stirrup(Vu, b, d, Lspan, sd=6, nl=2):
     vc = 0.53 * math.sqrt(fc) * b * d
     phiVc = PHI_V * vc
-    Av = 2 * BAR_A[6]
+    Av = nl * BAR_A[sd]
     smax = min(d / 2, Av * fys / (3.5 * b))
     if Vu > phiVc:
         Vs = (Vu - phiVc) / PHI_V
@@ -1360,7 +1858,7 @@ def stirrup(Vu, b, d, Lspan):
         s = smax
     s_use = max(7.5, math.floor(s / 2.5) * 2.5)
     s_use = min(s_use, 15.0) if s_use >= 15 else s_use
-    return dict(vc=vc, phiVc=phiVc, Av=Av, s_calc=s, s=s_use, smax=smax)
+    return dict(vc=vc, phiVc=phiVc, Av=Av, s_calc=s, s=s_use, smax=smax, sd=sd, nl=nl)
 
 # ---------------------------------------------------------------- SERVICEABILITY & DETAILING (ACI 318-19 / วสท. 011008) — JS twins in viewer_tpl.html (*J), tests/test_serv_parity.py
 def dev_ld(db, fyb, top=False):
@@ -1425,7 +1923,7 @@ def drift_chk(Vi, sec_, H, kind, Cd=1.0, Ie=1.0):
     wind (service): δ ≤ H/500 ; seismic: Δ = Cd·δe/Ie ≤ 0.020H / 0.015H / 0.010H for Ie 1.0 / 1.25 / 1.5 (ตาราง 2.11-1)"""
     Hc = H * 100; Ec = MAT["Ec"]; best = dict(x=(0.0, ""), y=(0.0, ""))
     for c, v in Vi.items():
-        b_, h_ = sec_[c]; kx = 12 * Ec * 0.7 * (h_ * b_ ** 3 / 12) / Hc ** 3; ky = 12 * Ec * 0.7 * (b_ * h_ ** 3 / 12) / Hc ** 3
+        b_, h_ = sec_[c]; kx = 12 * Ec * KI_C * (h_ * b_ ** 3 / 12) / Hc ** 3; ky = 12 * Ec * KI_C * (b_ * h_ ** 3 / 12) / Hc ** 3
         for ax_, d_ in (("x", v["x"] / kx), ("y", v["y"] / ky)):
             d_ = d_ * (Cd / Ie if kind == "E" else 1.0) * 10           # mm
             if d_ > best[ax_][0]: best[ax_] = (d_, c)
@@ -1448,7 +1946,7 @@ def span_torque(lid, k):
     if k == 0: T1 += sum(fu(tD, tL) * max(0.0, min(b_, x1) - a_) for a_, b_, tD, tL, _s in TORQ.get(lid, []))
     if k == len(l["sups"]) - 2: T2 += sum(fu(tD, tL) * max(0.0, b_ - max(a_, x2)) for a_, b_, tD, tL, _s in TORQ.get(lid, []))
     return T1, T2
-def torsion_design(Tu, Vu, b, h, d, sd=6, s_cm=None):
+def torsion_design(Tu, Vu, b, h, d, sd=6, s_cm=None, nl=2):
     """returns dict: need, phiTth, ok_sec, At_s, Av_s, req (Av+2At)/s cm2/cm, s_req, smax, Al, (prov check if s_cm)"""
     c = MAT["cover"]; ds = sd / 10.0; Acp = b * h; pcp = 2 * (b + h)
     Tth = 0.27 * math.sqrt(fc) * Acp ** 2 / pcp / 100.0; phiTth = PHI_V * Tth
@@ -1459,18 +1957,67 @@ def torsion_design(Tu, Vu, b, h, d, sd=6, s_cm=None):
     lhs = math.sqrt((Vu / (b * d)) ** 2 + (Tu * 100 * ph / (1.7 * Aoh ** 2)) ** 2); rhs = PHI_V * (Vc / (b * d) + 2.12 * math.sqrt(fc))
     At_s = Tu * 100 / (PHI_V * 2 * Ao * fys); Av_s = max(0.0, Vu / PHI_V - Vc) / (fys * d)
     req = max(Av_s + 2 * At_s, 0.2 * math.sqrt(fc) * b / fys, 3.5 * b / fys)
-    Ab = BAR_A[sd]; s_req = 2 * Ab / req; smax = min(ph / 8.0, 30.0, d / 2)
+    Ab = BAR_A[sd]; s_req = min(nl * Ab / req, Ab / At_s if At_s > 0 else 1e9); smax = min(ph / 8.0, 30.0, d / 2)     # inner legs (crosstie / inner hoop) count for shear only: the outer hoop alone ≥ At/s
     Al = At_s * ph * fys / fy; Al_min = 1.33 * math.sqrt(fc) * Acp / fy - max(At_s, 1.75 * b / fys) * ph * fys / fy
     Al = max(Al, Al_min, 0.0)
     out.update(x1=x1, y1=y1, Aoh=Aoh, Ao=Ao, ph=ph, Vc=Vc, lhs=lhs, rhs=rhs, ok_sec=lhs <= rhs + 1e-9, At_s=At_s, Av_s=Av_s, req=req, s_req=s_req, smax=smax, Al=Al,
                side_needed=y1 > 30.0)
-    if s_cm: out.update(prov=2 * Ab / s_cm, ok_s=2 * Ab / s_cm >= req - 1e-9 and s_cm <= smax + 1e-9)
+    if s_cm: out.update(prov=nl * Ab / s_cm, ok_s=nl * Ab / s_cm >= req - 1e-9 and Ab / s_cm >= At_s - 1e-9 and s_cm <= smax + 1e-9)
     return out
 def tor_split(Al, side_needed):
     """share of Al: (top, bottom, both side faces)"""
     return (Al / 4, Al / 4, Al / 2) if side_needed else (Al / 2, Al / 2, 0.0)
 TCOL = {}                     # (column id, level) -> {"x": T, "y": T} factored end torques becoming column moments
 
+def split2(l2):
+    """layer rule for extra bars (top L/4 at supports, bottom 3L/4 mid-span): odd count -> 1 bar in the main (layer-1) row
+    at the centre, the rest in layer 2 ; even count -> all in layer 2.  e.g. 1 -> 1+0, 2 -> 0+2, 3 -> 1+2, 4 -> 0+4, 5 -> 1+4"""
+    n = l2[0] if l2 else 0
+    r1 = n % 2; return r1, n - r1
+def face_d(h, l1, l2, same=None, c=MAT["cover"], ds=0.6):
+    r1, r2 = split2(l2); d2 = l2[1] if l2 else 12
+    A1 = l1[0] * BAR_A[l1[1]] + r1 * BAR_A[d2]; A2 = r2 * BAR_A[d2]
+    y1 = c + ds + max(l1[1], d2 if r1 else 0) / 20.0; sv = max(2.5, l1[1] / 10.0, d2 / 10.0)
+    y2 = c + ds + l1[1] / 10.0 + sv + d2 / 20.0
+    return A1 + A2, h - (A1 * y1 + A2 * y2) / (A1 + A2), h - y1
+# ---------------------------------------------------------------- EXTERIOR END MOMENT (ACI 318-19 6.5.2, floor of the frame value)
+# discontinuous end of an end span cast with its support: −wu·Ln²/16 on a column, −wu·Ln²/24 on a spandrel / girder beam ;
+# not at a released end, a cantilever end or an end with an overhang beyond it ; wu = factored load / span (from the line shears), Ln = span c/c (conservative)
+EXTM = {}
+for lid in ORDER:
+    l = LN[lid]
+    if l["mat"] == ST or lid not in RES: continue
+    r = RES[lid]; xs = r["x"]; sx = [s_[1] for s_ in l["sups"]]; ids = [s_[0] for s_ in l["sups"]]
+    if len(sx) < 2: continue
+    _pin, _free = rel_of(lid)
+    for k, i_end, x_end, over in ((0, 0, sx[0], sx[0] - l["a"] > 0.05), (len(sx) - 2, len(sx) - 1, sx[-1], l["b"] - sx[-1] > 0.05)):
+        sid = "%s-%d" % (lid, k + 1)
+        if sid in DEL_SPANS or over or i_end in _pin or i_end in _free or k in _free or (k + 1) in _free: continue
+        sup = ids[i_end]
+        kind = "col" if sup in COLS else ("beam" if sup in LN else None)
+        if kind is None: continue
+        x1, x2 = sx[k], sx[k + 1]; Ln = x2 - x1
+        if Ln < 0.3: continue
+        j1, j2 = int(np.argmin(abs(xs - x1))), int(np.argmin(abs(xs - x2)))
+        wD = (abs(r["D"]["V_r"][j1]) + abs(r["D"]["V_l"][j2])) / Ln; wL = (abs(r["Lfull"]["V_r"][j1]) + abs(r["Lfull"]["V_l"][j2])) / Ln
+        Me = -fu(wD, wL) * Ln ** 2 / (16.0 if kind == "col" else 24.0)
+        e_ = EXTM.setdefault(sid, [0.0, 0.0]); e_[0 if i_end == k else 1] = round(min(e_[0 if i_end == k else 1], Me), 1)
+def design_Mmin(lid, Mmin=None):
+    """design (−) envelope of a line for the drawings: line envelope Mu_min + per span a straight line between the end moments that the design uses
+    (3D frame mom3d, ACI exterior floor EXTM) — statically admissible (end moments superposed on the span) ; same rule as the page (dgEndMom)"""
+    l = LN[lid]; r = RES[lid]; xs = r["x"]; M = np.array(r["Mu_min"] if Mmin is None else Mmin, dtype=float).copy(); sx = [s_[1] for s_ in l["sups"]]
+    for k in range(len(sx) - 1):
+        sid = "%s-%d" % (lid, k + 1)
+        if sid in DEL_SPANS: continue
+        m3 = MOM3D.get(sid) if l["mat"] != ST else None; me = EXTM.get(sid) if l["mat"] != ST else None
+        if not m3 and not me: continue
+        x1, x2 = sx[k], sx[k + 1]; i1, i2 = int(np.argmin(abs(xs - x1))), int(np.argmin(abs(xs - x2)))
+        E1 = min(0.0, M[i1], m3[1] if m3 else 0.0, me[0] if me else 0.0); E2 = min(0.0, M[i2], m3[2] if m3 else 0.0, me[1] if me else 0.0)
+        d1, d2 = E1 - min(0.0, M[i1]), E2 - min(0.0, M[i2])
+        if d1 > -1e-6 and d2 > -1e-6: continue
+        for i in range(i1, i2 + 1):
+            t = (xs[i] - x1) / (x2 - x1) if x2 > x1 else 0.0; M[i] = M[i] + d1 * (1 - t) + d2 * t
+    return M
 # ---------------------------------------------------------------- BEAM DESIGN
 BEAM_SPANS = []
 AUTO_NEED = set()
@@ -1479,10 +2026,12 @@ for lid in ORDER:
     if l["mat"] == ST: continue
     sx = [s[1] for s in l["sups"]]
     cover = MAT["cover"]
-    b_cm, h_cm = l["b_"] * 100, l["h_"] * 100
-    d = h_cm - cover - 0.6 - 0.6       # DB12 / RB6
+    b0_cm, h0_cm = l["b_"] * 100, l["h_"] * 100
     for k in range(len(sx) - 1):
         if "%s-%d" % (l["id"], k + 1) in DEL_SPANS: continue          # span deleted on the 3D page
+        _vb = (EDITS.get("sec") or {}).get("%s-%d" % (l["id"], k + 1))
+        b_cm, h_cm = (float(_vb["b"]), float(_vb["h"])) if (_vb and _vb.get("bmk")) else (b0_cm, h0_cm)      # size taken with a beam mark (page เบอร์คาน): designed at that size, bars by the mark
+        d = h_cm - cover - 0.6 - 0.6       # DB12 / RB6
         x1, x2 = sx[k], sx[k + 1]
         m = (xs >= x1 - 1e-6) & (xs <= x2 + 1e-6)
         Mpos = max(0.0, r["Mu_max"][m].max())
@@ -1490,7 +2039,9 @@ for lid in ORDER:
         Mneg1 = min(0.0, r["Mu_min"][i1]); Mneg2 = min(0.0, r["Mu_min"][i2])
         Vu1 = max(abs(r["Vu_max_V_r"][i1]), abs(r["Vu_min_V_r"][i1]))
         Vu2 = max(abs(r["Vu_max_V_l"][i2]), abs(r["Vu_min_V_l"][i2]))
-        Vu = max(Vu1, Vu2)
+        Vu = max(Vu1, Vu2); _Vu0 = Vu
+        _ia = int(np.argmin(abs(xs - (x1 + (x2 - x1) / 4)))); _ib = int(np.argmin(abs(xs - (x2 - (x2 - x1) / 4))))      # middle half of the span (stirrup zone 2 of the page, twin of the viewer loop)
+        _Vmid = max((max(abs(r["Vu_max_V_r"][i_]), abs(r["Vu_min_V_r"][i_]), abs(r["Vu_max_V_l"][i_]), abs(r["Vu_min_V_l"][i_])) for i_ in range(min(_ia, _ib), max(_ia, _ib) + 1)), default=0.0)
         for m_, FR_ in FLOOR_RES.items():          # upper floors with their own plan (6C): envelope of the spans that exist on that floor
             r2_ = FR_.get(lid)
             if r2_ is None or "%s-%d" % (lid, k + 1) in FVAR[m_]["del_spans"]: continue
@@ -1498,9 +2049,13 @@ for lid in ORDER:
             Mpos = max(Mpos, float(r2_["Mu_max"][m2_].max())); Mneg1 = min(Mneg1, float(r2_["Mu_min"][j1_])); Mneg2 = min(Mneg2, float(r2_["Mu_min"][j2_]))
             Vu = max(Vu, abs(r2_["Vu_max_V_r"][j1_]), abs(r2_["Vu_min_V_r"][j1_]), abs(r2_["Vu_max_V_l"][j2_]), abs(r2_["Vu_min_V_l"][j2_]))
         M3_ = MOM3D.get("%s-%d" % (lid, k + 1))
-        Mnin_ = 0.0
-        if M3_:                                   # multi-storey frame (every storey, lateral included)
+        Mnin_ = 0.0; _ml1, _ml2 = Mneg1, Mneg2                # line-method end moments (before the 3D frame / ACI floor) for the report
+        if M3_ and FEM_ON:                        # analysis FEM: the 3D frame with the slab plates alone (no tributary line analysis, no ACI end floor)
+            Mpos = max(0.0, M3_[0]); Mneg1 = min(0.0, M3_[1]); Mneg2 = min(0.0, M3_[2]); Vu = M3_[3]; Mnin_ = M3_[4] if len(M3_) > 4 else 0.0
+        elif M3_:                                 # 3D frame (every storey, lateral included): end moments from the joint stiffness
             Mpos = max(Mpos, M3_[0]); Mneg1 = min(Mneg1, M3_[1]); Mneg2 = min(Mneg2, M3_[2]); Vu = max(Vu, M3_[3]); Mnin_ = M3_[4] if len(M3_) > 4 else 0.0
+        _me = EXTM.get("%s-%d" % (lid, k + 1)) if not (M3_ and FEM_ON) else None
+        if _me: Mneg1 = min(Mneg1, _me[0]); Mneg2 = min(Mneg2, _me[1])      # ACI 6.5.2 floor at a discontinuous end
         Ms_pos = r["Ms"][m].max()
         Asp, rp = As_req(Mpos, b_cm, d); Asn1, _ = As_req(Mneg1, b_cm, d); Asn2, _ = As_req(Mneg2, b_cm, d)
         T1_, T2_ = span_torque(lid, k); Tu_ = max(T1_, T2_)
@@ -1519,16 +2074,25 @@ for lid in ORDER:
         _rn = max(As_req(min(Mneg1, Mnin_), b_cm, d)[1], As_req(min(Mneg2, Mnin_), b_cm, d)[1])
         if l["level"] == F and not (PROJ.get("sec") or {}).get(l["marks"][0]) and (max(rp, _rn) > 0.95 * rho_max or max(bot[0] * BAR_A[bot[1]], top[0] * BAR_A[top[1]]) / (b_cm * d) > rho_max or not bar_fits(*bot, b_cm) or not bar_fits(*top, b_cm)
                  or phiMn(*bot, b_cm, h_cm - cover - 0.6 - bot[1] / 20) < 1.02 * Mpos or phiMn(*top, b_cm, h_cm - cover - 0.6 - top[1] / 20) < 1.02 * abs(min(Mneg1, Mneg2, Mnin_))
-                 or Vu > PHI_V * (0.53 * math.sqrt(fc) * b_cm * d + 2 * BAR_A[6] * fys * d / 7.5) * 0.98):
+                 or Vu > PHI_V * (0.53 * math.sqrt(fc) * b_cm * d + max(n_ * BAR_A[9] for n_ in (2, 3, 4) if nleg_ok(n_, top, bot)) * fys * d / 7.5) * 0.98):
             AUTO_NEED.add(l["marks"][0])
-        st = stirrup(Vu, b_cm, d, x2 - x1)
-        sd_ = 6
-        if TD["need"]:
-            for sd_ in (6, 9):                     # closed stirrups for torsion: RB6, or RB9 when RB6 would need s < 7.5 cm
-                TDs = torsion_design(Tu_, Vu, b_cm, h_cm, d, sd_)
-                s_t = math.floor(min(TDs["s_req"], TDs["smax"]) / 2.5) * 2.5
-                if s_t >= 7.5: break
-            _sto = s_t >= 7.5 - 1e-9; s_t = max(7.5, s_t); TD = TDs; st = dict(st, s=min(st["s"], s_t), s_tor=s_t, s_tor_ok=_sto)
+        STC_ = [(sd0_, n_) for sd0_, n_ in ((6, 2), (9, 2), (9, 3), (9, 4)) if nleg_ok(n_, top, bot)]      # RB6 → RB9 → 3 legs → 4 legs before the section grows
+        TD0_, dv_ = TD, d
+        for _pass in (0, 1):                 # pass 2: shear / torsion stirrups again at the depth of the bars actually chosen (= the page check d = min(dB, dT))
+            TD = TD0_
+            for sd_, nl_ in STC_:
+                st = stirrup(Vu, b_cm, dv_, x2 - x1, sd_, nl_)
+                if st["s_calc"] >= 7.5 - 1e-9: break
+            if TD["need"]:
+                for sd_, nl_ in STC_[STC_.index((sd_, nl_)):]:     # closed stirrups for torsion: from the shear choice on, the first with s ≥ 7.5 cm
+                    TDs = torsion_design(Tu_, Vu, b_cm, h_cm, dv_, sd_, nl=nl_)
+                    s_t = math.floor(min(TDs["s_req"], TDs["smax"]) / 2.5) * 2.5
+                    if s_t >= 7.5: break
+                st = dict(stirrup(Vu, b_cm, dv_, x2 - x1, sd_, nl_), s=st["s"]) if (st.get("sd"), st.get("nl")) != (sd_, nl_) else st
+                _sto = s_t >= 7.5 - 1e-9; s_t = max(7.5, s_t); TD = TDs; st = dict(st, s=min(st["s"], s_t), s_tor=s_t, s_tor_ok=_sto)
+            _da = min(face_d(h_cm, bot, None, ds=sd_ / 10.0)[1], face_d(h_cm, top, None, ds=sd_ / 10.0)[1])
+            if _pass or _da >= dv_ - 1e-6: break
+            dv_ = _da
             if sd_ != 6 and not (bar_fits(*bot, b_cm, sd_) and bar_fits(*top, b_cm, sd_)):       # larger closed stirrup: main bars re-picked to fit one row
                 bot = pick_bars(bot[0] * BAR_A[bot[1]] - 1e-6, b_cm, d, sd_); top = pick_bars(top[0] * BAR_A[top[1]] - 1e-6, b_cm, d, sd_)      # RB9 @ < 7.5 cm needed: reported NG (= page check torS)
         tor = (max(1, math.ceil(Als / 2 / BAR_A[12] - 1e-9)), 12) if Als > 0 else (0, 12)
@@ -1544,12 +2108,13 @@ for lid in ORDER:
         if cont1 and cont2: div = 21
         hmin = Lspan * 100 / div if (cont1 or cont2) else Lspan * 100 / 16
         hmin = Lspan * 100 / (8 if cant else (18.5 if (cont1 or cont2) else 16))
-        BEAM_SPANS.append(dict(line=lid, level=l["level"], span_no=k + 1, orig=l["marks"][k],
-                               x1=x1, x2=x2, L=Lspan, b=b_cm, h=h_cm, d=d,
+        BEAM_SPANS.append(dict(line=lid, level=l["level"], span_no=k + 1, orig=(BMARK.get("%s-%d" % (lid, k + 1)) if l["level"] in (F, MID) else None) or l["marks"][k],
+                               x1=x1, x2=x2, L=Lspan, b=b_cm, h=h_cm, d=dv_,
                                sup1=l["sups"][k][0], sup2=l["sups"][k + 1][0],
-                               Mpos=Mpos, Mneg1=Mneg1, Mneg2=Mneg2, Vu=Vu, Ms=Ms_pos,
+                               Mpos=Mpos, Mneg1=Mneg1, Mneg2=Mneg2, Vu=Vu, Ms=Ms_pos, Vq=(float(_Vmid) * Vu / _Vu0 if _Vu0 > 1e-9 else Vu),
+                               Mend_src=dict(line=[_ml1, _ml2], f3d=[M3_[1], M3_[2]] if M3_ else None, aci=_me or None),
                                As_pos=Asp, As_neg=max(Asn1, Asn2), rho_pos=rp,
-                               bot=bot, top=top, stir=st, cont=(cont1, cont2), hmin=hmin, cant=cant, Tu=Tu_, T1=T1_, T2=T2_, T3d=T3_, T3c=T3c_, M3d=M3_, TD=TD, tor=tor, sd=sd_,
+                               bot=bot, top=top, stir=st, cont=(cont1, cont2), hmin=hmin, cant=cant, Tu=Tu_, T1=T1_, T2=T2_, T3d=T3_, T3c=T3c_, M3d=M3_, TD=TD, tor=tor, sd=sd_, nl=nl_,
                                phiMn_bot=phiMn(*bot, b_cm, d), phiMn_top=phiMn(*top, b_cm, d)))
 
 for (cid_, lv_, ax_, tD_, tL_) in CORNER_TCOL:          # corner panels add their torque to the corner column (on top of the beam end torques)
@@ -1557,31 +2122,29 @@ for (cid_, lv_, ax_, tD_, tL_) in CORNER_TCOL:          # corner panels add thei
 # floor beams: use the beam marks from the structural drawing (PDF); each mark gets the envelope of its spans
 AREA = lambda t: t[0] * BAR_A[t[1]]
 for s in BEAM_SPANS:
-    s["top_req"], s["bot_req"], s["s_req"] = s["top"], s["bot"], s["stir"]["s"]
+    s["top_req"], s["bot_req"], s["s_req"] = s["top"], s["bot"], s["stir"]["s"]; s["_avreq"] = s.get("nl", 2) * BAR_A[s.get("sd", 6)]      # spacing required with this Av
 for mk in sorted(set(s["orig"] for s in BEAM_SPANS if s["level"] in (F, MID))):
     sp = [s for s in BEAM_SPANS if s["level"] in (F, MID) and s["orig"] == mk]
     top = max((s["top"] for s in sp), key=AREA); bot = max((s["bot"] for s in sp), key=AREA)
     st = min((s["stir"] for s in sp), key=lambda d: d["s"])
-    tor_g = max((s["tor"] for s in sp), key=AREA); sd_g = max(s["sd"] for s in sp)
+    tor_g = max((s["tor"] for s in sp), key=AREA); sd_g = max(s["sd"] for s in sp); nl_g = max(s.get("nl", 2) for s in sp)
     _bg = min(s["b"] for s in sp); _dg = min(s["d"] for s in sp)
     if not bar_fits(*top, _bg, sd_g): top = pick_bars(AREA(top) - 1e-6, _bg, _dg, sd_g)        # the group's bars must fit one row with its stirrup
     if not bar_fits(*bot, _bg, sd_g): bot = pick_bars(AREA(bot) - 1e-6, _bg, _dg, sd_g)
+    # stirrups over the middle half (ends L/4 at s): the wider spacing the shear there (Vq) allows — not with torsion stirrups (ductile end zones stay in qto.seis_zone)
+    _s2 = []
     for s in sp:
-        s["top"], s["bot"] = top, bot; s["tor"] = tor_g; s["sd"] = sd_g
-        s["stir"] = dict(s["stir"], s=st["s"])
+        if s["stir"].get("s_tor") or s.get("Vq") is None: _s2 = None; break
+        _Av = nl_g * BAR_A[sd_g]; _vc = 0.53 * math.sqrt(fc) * s["b"] * s["d"]; _sm = min(s["d"] / 2, _Av * fys / (3.5 * s["b"])); _need = 1.03 * s["Vq"] / PHI_V - _vc      # 3 % margin: the page's Vq comes from its own analysis
+        if _need > 1.06 * math.sqrt(fc) * s["b"] * s["d"]: _sm = min(_sm, s["d"] / 4)
+        _sc = min(_sm, _Av * fys * s["d"] / _need) if _need > 0 else _sm; _s2.append(min(20.0, math.floor(_sc / 2.5) * 2.5))      # middle half: ≤ d/2 (ACI) and ≤ 20 cm (practice)
+    s2_g = min(_s2) if _s2 else None
+    for s in sp:
+        s["top"], s["bot"] = top, bot; s["tor"] = tor_g; s["sd"] = sd_g; s["nl"] = nl_g if nleg_ok(nl_g, top, bot) else 2
+        s["stir"] = dict(s["stir"], s=st["s"]); s["stir"].pop("s2", None)
+        if s2_g and s2_g >= st["s"] + 2.5 - 1e-9 and s["nl"] == nl_g: s["stir"]["s2"] = s2_g
         s["phiMn_bot"] = phiMn(*bot, s["b"], s["d"]); s["phiMn_top"] = phiMn(*top, s["b"], s["d"])
 # apply section / reinforcement overrides from the 3D model page (per span)
-def split2(l2):
-    """layer rule for extra bars (top L/4 at supports, bottom 3L/4 mid-span): odd count -> 1 bar in the main (layer-1) row
-    at the centre, the rest in layer 2 ; even count -> all in layer 2.  e.g. 1 -> 1+0, 2 -> 0+2, 3 -> 1+2, 4 -> 0+4, 5 -> 1+4"""
-    n = l2[0] if l2 else 0
-    r1 = n % 2; return r1, n - r1
-def face_d(h, l1, l2, same=None, c=MAT["cover"], ds=0.6):
-    r1, r2 = split2(l2); d2 = l2[1] if l2 else 12
-    A1 = l1[0] * BAR_A[l1[1]] + r1 * BAR_A[d2]; A2 = r2 * BAR_A[d2]
-    y1 = c + ds + max(l1[1], d2 if r1 else 0) / 20.0; sv = max(2.5, l1[1] / 10.0, d2 / 10.0)
-    y2 = c + ds + l1[1] / 10.0 + sv + d2 / 20.0
-    return A1 + A2, h - (A1 * y1 + A2 * y2) / (A1 + A2), h - y1
 def centre_fits(b, l1, l2, sd, c=MAT["cover"]):
     """clear gap check when one extra bar sits in the main row"""
     r1, _ = split2(l2)
@@ -1599,11 +2162,20 @@ CUT_ALL = 3 if int(float(PAR.get("top2cut", 4) or 4)) == 3 else 4
 def cut_k(v): return 3 if int(float((v or {}).get("cut") or CUT_ALL)) == 3 else 4
 for s in BEAM_SPANS:
     s["top2"], s["bot2"], s["mod"], s["cut"] = (0, 12), (0, 12), False, CUT_ALL
+def _stir2_checks(s, v, Vc, Av, dd):
+    """stirrups at s2 over the middle half of the span (ends L/4 at s): Vu there (Vq) ≤ φVn, s2 ≤ s,max — twin of the viewer checkSpan"""
+    s2 = s["stir"]["s2"]; Vq = s.get("Vq", s["Vu"]); phiVn2 = PHI_V * (Vc + Av * fys * dd / s2)
+    smax2 = min(dd / 2, Av * fys / (3.5 * s["b"]))
+    if (Vq / PHI_V - Vc) > 1.06 * math.sqrt(fc) * s["b"] * dd: smax2 = min(smax2, dd / 4)
+    return [("ปลอกกลางคาน (ช่วงกลาง L/2): Vu %s ≤ φVn %s กก. (RB%d@%.3f)" % ("{:,.0f}".format(Vq), "{:,.0f}".format(phiVn2), v["sd"], s2 / 100), Vq <= phiVn2 + 1e-6),
+            ("ระยะปลอกกลางคาน %.1f ≤ s,max %.1f ซม." % (s2, smax2), s2 <= smax2 + 1e-6)]
 for sid_, v in EDITS.get("sec", {}).items():
     s = [x for x in BEAM_SPANS if "%s-%d" % (x["line"], x["span_no"]) == sid_][0]
-    s.update(b=v["b"], h=v["h"], top=tuple(v["top"]), bot=tuple(v["bot"]), top2=tuple(v.get("top2", [0, 12])), bot2=tuple(v.get("bot2", [0, 12])), tor=tuple(v.get("tor", [0, 12])), sd=int(v["sd"]), mod=True, cut=cut_k(v))
-    ds = v["sd"] / 10.0
-    s["stir"] = dict(stirrup(s["Vu"], s["b"], s["h"] - MAT["cover"] - ds - 0.6, s["L"]), s=v["s"] * 100)
+    if v.get("bmk"): continue      # size taken with a beam mark (page เบอร์คาน): already designed at that size above, the bars come from the mark's design
+    s.update(b=v["b"], h=v["h"], top=tuple(v["top"]), bot=tuple(v["bot"]), top2=tuple(v.get("top2", [0, 12])), bot2=tuple(v.get("bot2", [0, 12])), tor=tuple(v.get("tor", [0, 12])), sd=int(v["sd"]), nl=int(v.get("nl") or 2), mod=True, cut=cut_k(v))
+    ds = v["sd"] / 10.0; NL_ = s["nl"]
+    s["stir"] = dict(stirrup(s["Vu"], s["b"], s["h"] - MAT["cover"] - ds - 0.6, s["L"], int(v["sd"]), NL_), s=v["s"] * 100)
+    if v.get("s2") and float(v["s2"]) > float(v["s"]) + 1e-9: s["stir"]["s2"] = float(v["s2"]) * 100      # page: a wider spacing over the middle half (ends L/4 at s)
     sameB = split2(s["bot2"]); sameT = split2(s["top2"])
     s["splitB"], s["splitT"] = sameB, sameT
     AsB, dB, _ = face_d(s["h"], s["bot"], s["bot2"], ds=ds); AsT, dT, _ = face_d(s["h"], s["top"], s["top2"], ds=ds)
@@ -1614,7 +2186,7 @@ for sid_, v in EDITS.get("sec", {}).items():
     at = lambda x: int(np.argmin(abs(xs - x)))
     Mcut_neg = min(0.0, r["Mu_min"][at(s["x1"] + L_ / s["cut"])], r["Mu_min"][at(s["x2"] - L_ / s["cut"])])
     Mcut_pos = max(r["Mu_max"][at(s["x1"] + L_ / 8)], r["Mu_max"][at(s["x2"] - L_ / 8)])
-    Av = 2 * BAR_A[v["sd"]]; dd = s["d"]; Vc = 0.53 * math.sqrt(fc) * s["b"] * dd
+    Av = NL_ * BAR_A[v["sd"]]; dd = s["d"]; Vc = 0.53 * math.sqrt(fc) * s["b"] * dd
     phiVn = PHI_V * (Vc + Av * fys * dd / s["stir"]["s"])
     smax = min(dd / 2, Av * fys / (3.5 * s["b"]))
     s["checks"] = [
@@ -1622,28 +2194,41 @@ for sid_, v in EDITS.get("sec", {}).items():
         ("|Mu−| %s ≤ φMn เหล็กบนรวม %s กก.-ม. (As %.2f ตร.ซม., d %.1f ซม.)" % ("{:,.0f}".format(abs(min(s["Mneg1"], s["Mneg2"]))), "{:,.0f}".format(s["phiMn_top"]), AsT, dT), abs(min(s["Mneg1"], s["Mneg2"])) <= s["phiMn_top"]),
         ("จุดตัดเหล็กบนชั้น 2 ที่ L/%d: |Mu| %s ≤ φMn ชั้น 1 %s กก.-ม." % (s["cut"], "{:,.0f}".format(abs(Mcut_neg)), "{:,.0f}".format(cap_As(As1T, s["b"], d1T))), abs(Mcut_neg) <= cap_As(As1T, s["b"], d1T)) if s["top2"][0] > 0 else None,
         ("จุดตัดเหล็กล่างเสริมที่ L/8 (ยาว 3L/4): Mu %s ≤ φMn ชั้น 1 %s กก.-ม." % ("{:,.0f}".format(Mcut_pos), "{:,.0f}".format(cap_As(As1B, s["b"], d1B))), Mcut_pos <= cap_As(As1B, s["b"], d1B)) if s["bot2"][0] > 0 else None,
-        ("Vu %s ≤ φVn %s กก. (RB%d@%.3f)" % ("{:,.0f}".format(s["Vu"]), "{:,.0f}".format(phiVn), v["sd"], v["s"]), s["Vu"] <= phiVn),
+        ("Vu %s ≤ φVn %s กก. (RB%d@%.3f%s)" % ("{:,.0f}".format(s["Vu"]), "{:,.0f}".format(phiVn), v["sd"], v["s"], LEGS_TXT.get(NL_, "")), s["Vu"] <= phiVn),
+        ("ปลอก %d ขา: เหล็กหลักบน/ล่างอย่างน้อย %d เส้นให้ขาปลอกยึด" % (NL_, NL_), nleg_ok(NL_, s["top"], s["bot"])) if NL_ > 2 else None,
         ("ระยะปลอก %.1f ≤ s,max %.1f ซม." % (v["s"] * 100, smax), v["s"] * 100 <= smax + 1e-6),
+        *(_stir2_checks(s, v, Vc, Av, dd) if s["stir"].get("s2") else []),
         ("เหล็กบนเสริม 1 เส้นกลางแถวเหล็กหลัก: ระยะช่องว่างพอ", centre_fits(s["b"], s["top"], s["top2"], v["sd"])) if split2(s["top2"])[0] else None,
         ("เหล็กล่างเสริม 1 เส้นกลางแถวเหล็กหลัก: ระยะช่องว่างพอ", centre_fits(s["b"], s["bot"], s["bot2"], v["sd"])) if split2(s["bot2"])[0] else None,
         ("จำนวนเหล็กเสริมใน layer 2 (บน %d / ล่าง %d) ≤ เหล็กหลัก" % (split2(s["top2"])[1], split2(s["bot2"])[1]), split2(s["top2"])[1] <= s["top"][0] and split2(s["bot2"])[1] <= s["bot"][0])]
     if s.get("T3d"):              # 3D-frame torque capped at φTcr of the edited section
         s["T3c"] = min(s["T3d"], 4.0 * torsion_design(0.0, s["Vu"], s["b"], s["h"], s["d"])["phiTth"]); s["Tu"] = max(s["T1"], s["T2"], s["T3c"])
-    s["TD"] = torsion_design(s["Tu"], s["Vu"], s["b"], s["h"], s["d"], v["sd"], v["s"] * 100)
+    s["TD"] = torsion_design(s["Tu"], s["Vu"], s["b"], s["h"], s["d"], v["sd"], v["s"] * 100, nl=NL_)
     if s["TD"]["need"]:
         TDv = s["TD"]; Alt, Alb, Als = tor_split(TDv["Al"], TDv["side_needed"])
         AsTreq = As_req(min(s["Mneg1"], s["Mneg2"]), s["b"], dT)[0]; AsBreq = As_req(s["Mpos"], s["b"], dB)[0]
         sur = max(0.0, AsT - AsTreq) + max(0.0, AsB - AsBreq) + 2 * s["tor"][0] * BAR_A[s["tor"][1]]
         s["checks"] += [("แรงบิด Tu %s > φTth %s กก.-ม. → ต้องออกแบบรับแรงบิด" % ("{:,.0f}".format(s["Tu"]), "{:,.0f}".format(TDv["phiTth"])), True),
                         ("หน้าตัดพอรับแรงเฉือน+แรงบิด: %.1f ≤ %.1f ksc" % (TDv["lhs"], TDv["rhs"]), TDv["ok_sec"]),
-                        ("ปลอก (Av+2At)/s ใช้ %.4f ≥ ต้องการ %.4f ตร.ซม./ซม. และ s ≤ %.1f ซม." % (TDv["prov"], TDv["req"], TDv["smax"]), TDv["ok_s"]),
+                        ("ปลอก (Av+2At)/s ใช้ %.4f ≥ ต้องการ %.4f ตร.ซม./ซม.%s และ s ≤ %.1f ซม." % (TDv["prov"], TDv["req"], (" ; ปลอกนอก At/s %.4f ≥ %.4f" % (BAR_A[v["sd"]] / (v["s"] * 100), TDv["At_s"])) if NL_ > 2 else "", TDv["smax"]), TDv["ok_s"]),
                         ("เหล็กตามยาวรับแรงบิด Al %.2f ≤ ส่วนเกินเหล็กบน/ล่าง + เหล็กข้าง %.2f ตร.ซม." % (TDv["Al"], sur), sur >= TDv["Al"] - 1e-6),
                         ("เหล็กข้างรับแรงบิด: ต้องมีเมื่อความลึกปลอก y1 %.1f > 30 ซม." % TDv["y1"], s["tor"][0] > 0) if TDv["side_needed"] else None]
     s["checks"] = [c for c in s["checks"] if c]
     EDIT_LOG.append("%s (%s): เหล็กบน %d-DB%d%s / เหล็กล่าง %d-DB%d%s, ปลอก RB%d@%.3f" % (
         sid_, s["orig"], s["top"][0], s["top"][1], (" + %d-DB%d ยาว L/%d ที่ริมคาน (%s)" % (s["top2"][0], s["top2"][1], s["cut"], lay_txt(s["top2"]))) if s["top2"][0] else "",
-        s["bot"][0], s["bot"][1], (" + %d-DB%d กลางคาน 3L/4 (%s)" % (s["bot2"][0], s["bot2"][1], lay_txt(s["bot2"]))) if s["bot2"][0] else "", v["sd"], v["s"]))
+        s["bot"][0], s["bot"][1], (" + %d-DB%d กลางคาน 3L/4 (%s)" % (s["bot2"][0], s["bot2"][1], lay_txt(s["bot2"]))) if s["bot2"][0] else "", v["sd"], v["s"]) + LEGS_TXT.get(NL_, ""))
 
+for r_ in POOLS:                 # rim beams holding the top of a pool wall: the water thrust at the rim bends them sideways (weak axis), over the pool length
+    for k_ in ("x", "y"):
+        for q_, R__ in (r_.get("W") or {}).get(k_, {}).get("Rt_side", {}).items():
+            lo_, hi_ = (r_["x"] if q_ in ("S", "N") else r_["y"])
+            for s in [s for s in BEAM_SPANS if s["line"] in r_.get("rim_lines", {}).get(q_, []) and min(s["x2"], hi_) - max(s["x1"], lo_) > 0.05]:
+                Mu_ = r_["Sd"] * r_["LF"] * R__ * s["L"] ** 2 / 8.0          # simple span, the thrust taken over the whole span (conservative ; the floor slab beside it is ignored)
+                dbs_ = min(s["top"][1], s["bot"][1]); As_ = BAR_A[s["top"][1]] + BAR_A[s["bot"][1]]; d_ = s["b"] - MAT["cover"] - 0.9 - dbs_ / 20.0
+                a_ = As_ * fy / (0.85 * fc * s["h"]); phM_ = PHI_B * As_ * fy * (d_ - a_ / 2) / 100.0
+                ok__ = phM_ >= Mu_
+                r_["checks"].append(("คาน %s-%d รับแรงราบจากขอบบนผนังด้าน %s (%.0f กก./ม.): Mu %s ≤ φMn แกนอ่อน %s กก.-ม. (เหล็กมุม DB%d + DB%d)" % (s["line"], s["span_no"], q_, R__, "{:,.0f}".format(Mu_), "{:,.0f}".format(phM_), s["top"][1], s["bot"][1]), ok__))
+                if not ok__: r_["ok"] = False
 for s in BEAM_SPANS:            # torsion status of every span (auto-designed spans: section adequacy only ; edited spans: full check above)
     TDs = s.get("TD") or {}
     s["tor_ok"] = (not TDs.get("need")) or (TDs.get("ok_sec", True) and (s.get("stir") or {}).get("s_tor_ok", True) and all(o for _t, o in (s.get("checks") or []) if "แรงบิด" in _t or "Al" in _t or "(Av+2At)" in _t))
@@ -1660,7 +2245,7 @@ if AUTO_NEED:
     else: print("auto section: limit reached for", sorted(AUTO_NEED))
 GROUPS = {}
 def gkey(s):
-    return (s["level"], s["b"], s["h"], s["top"], s["bot"], s["stir"]["s"], tuple(s.get("tor", (0, 12))), s.get("sd", 6))
+    return (s["level"], s["b"], s["h"], s["top"], s["bot"], s["stir"]["s"], tuple(s.get("tor", (0, 12))), s.get("sd", 6), s.get("nl", 2), s["stir"].get("s2"))
 keys = []
 for s in BEAM_SPANS:
     k = gkey(s)
@@ -1675,8 +2260,9 @@ for s in BEAM_SPANS:
     GROUPS.setdefault(s["group"], []).append(s)
 GROUP_INFO = {}
 for g, sp in GROUPS.items():
-    gov = max(sp, key=lambda s: (abs(s["Mpos"]) + abs(min(s["Mneg1"], s["Mneg2"]))))
-    GROUP_INFO[g] = dict(spans=sp, gov=gov, b=gov["b"], h=gov["h"], top=gov["top"], bot=gov["bot"], s=gov["stir"]["s"], tor=max((tuple(x.get("tor", (0, 12))) for x in sp), key=lambda t: t[0] * BAR_A[t[1]]), sd=max(x.get("sd", 6) for x in sp),
+    gov = max([s for s in sp if not s.get("mod")] or sp, key=lambda s: (abs(s["Mpos"]) + abs(min(s["Mneg1"], s["Mneg2"]))))      # mark = its unedited spans (an edited span keeps its own override)
+    _spu = [s for s in sp if not s.get("mod")] or sp
+    GROUP_INFO[g] = dict(spans=sp, gov=gov, b=gov["b"], h=gov["h"], top=gov["top"], bot=gov["bot"], s=gov["stir"]["s"], s2=gov["stir"].get("s2"), tor=max((tuple(x.get("tor", (0, 12))) for x in _spu), key=lambda t: t[0] * BAR_A[t[1]]), sd=max(x.get("sd", 6) for x in _spu), nl=max(x.get("nl", 2) for x in _spu),
                          total_len=sum(s["L"] for s in sp), origs=sorted(set(s["orig"] for s in sp)))
 
 GROUP_INFO = dict(sorted(GROUP_INFO.items(), key=lambda kv: (kv[0].startswith('RB'), kv[0])))
@@ -1708,23 +2294,100 @@ for s_ in BEAM_SPANS:
     Asb = s_["bot"][0] * BAR_A[s_["bot"][1]] + s_["bot2"][0] * BAR_A[s_["bot2"][1]]; Ast = s_["top"][0] * BAR_A[s_["top"][1]]
     d_lt = min(face_d(s_["h"], s_["bot"], s_["bot2"], ds=s_["sd"] / 10.0)[1], face_d(s_["h"], s_["top"], s_["top2"], ds=s_["sd"] / 10.0)[1])   # = page chk.d (bar centroid)
     s_["lt"] = lt_defl(s_["b"], s_["h"], d_lt, Asb, Ast, Ma_, dT_ - dL_, dL_, s_["x2"] - s_["x1"], s_.get("cant"), wall_)
-def _sup_w(sid, orient, level):          # support width along the beam (cm): girder width, pedestal (floor) or column (roof / mid) dimension
-    if sid in LN: return LN[sid]["b_"] * 100
+def _sup_w(sid, orient, level, lev=1, at=None):  # support width along the beam (cm): girder width, pedestal (ground floor) or column (upper floors / roof / mid) dimension
+    if sid in LN:                         # girder: the span under the beam end (a span widened on the 3D page / by auto-pass counts)
+        g_ = LN[sid]; w0_ = g_["b_"] * 100
+        if at is None: return w0_
+        sx_ = [p_ for _s, p_ in g_["sups"]]; ws_ = []
+        for k_ in range(len(sx_) - 1):
+            if sx_[k_] - 0.05 <= at <= sx_[k_ + 1] + 0.05:
+                v_ = (EDITS.get("sec") or {}).get("%s-%d" % (sid, k_ + 1)); ws_.append(float(v_["b"]) if v_ and v_.get("b") else w0_)
+        return max(ws_) if ws_ else w0_
     c_ = [x for x in COLUMNS if x["id"] == sid] if "COLUMNS" in globals() else []
-    return None if not c_ else (c_[0]["psec"] if level == F else c_[0]["sec"])["b" if orient == "x" else "h"]
+    return None if not c_ else (c_[0]["psec"] if (level == F and lev <= 1) else c_[0]["sec"])["b" if orient == "x" else "h"]
+def _wall_anchor(l_, kk_, nsp_, w_):
+    """a discontinuous ground-beam end that sits in a lift-core / structural wall: the top bars anchor in the wall — along the wall when the
+    beam is in line with it (straight bars into the wall length), across its thickness when it meets the wall square (twin of the page's wallAnchor)"""
+    p_ = float(l_["sups"][kk_][1]); P_ = (p_, l_["fixed"]) if l_["orient"] == "x" else (l_["fixed"], p_); sg_ = -1.0 if kk_ == 0 else 1.0; best_ = w_
+    for g_ in (globals().get("SW_LEGS") or []):
+        h_ = float(g_["t"]) / 200.0 + 0.02
+        if g_["orient"] == "x": inside_ = min(g_["x1"], g_["x2"]) - 0.02 <= P_[0] <= max(g_["x1"], g_["x2"]) + 0.02 and abs(P_[1] - g_["y1"]) <= h_
+        else: inside_ = min(g_["y1"], g_["y2"]) - 0.02 <= P_[1] <= max(g_["y1"], g_["y2"]) + 0.02 and abs(P_[0] - g_["x1"]) <= h_
+        if not inside_: continue
+        if g_["orient"] == l_["orient"]:
+            lo_, hi_ = (min(g_["x1"], g_["x2"]), max(g_["x1"], g_["x2"])) if g_["orient"] == "x" else (min(g_["y1"], g_["y2"]), max(g_["y1"], g_["y2"]))
+            av_ = 100.0 * max(0.0, (hi_ - p_) if sg_ > 0 else (p_ - lo_))
+        else: av_ = float(g_["t"])
+        best_ = max(best_ or 0.0, av_)
+    return best_
 BEAM_DET_PENDING = True                # filled after the columns are designed (support widths) — see below
 _ltng = [("%s-%d" % (s_["line"], s_["span_no"])) for s_ in BEAM_SPANS if s_.get("lt") and not s_["lt"]["ok"]]
 if _ltng: EDIT_LOG.append("การแอ่นตัวระยะยาวเกินเกณฑ์: " + ", ".join(_ltng))
 # ---------------------------------------------------------------- COLUMNS
+# ---- column tie patterns (ACI 318-19 25.7.2.3 / วสท.: every corner bar and alternate bar held by a tie corner or crosstie hook ;
+#      no unsupported bar farther than 15 cm clear from a supported bar). Legs per direction count for shear (diamond legs × cos 45°).
+#   S = outer hoop ; X = crossties at every middle bar ; D = hoop + diamond (3 bars a face) ; H = an inner hoop round the middle bars of each face pair
+#   with 2+ middle bars (a crosstie where there is one) ; old keys X1 / X2 → X, H3 → H
+TIE_PAT = {"S": "ปลอกเดี่ยว", "X": "ปลอก + เหล็กรัดทุกเส้นกลางด้าน", "D": "ปลอก + ปลอกข้าวหลามตัด", "H": "ปลอกนอก + ปลอกใน"}
+TIE_ALIAS = {"X1": "X", "X2": "X", "H3": "H"}
+def tie_faces(sec_): return col_faces(sec_["b"], sec_["h"], sec_["n"])
+def tie_clear(sec_, td):
+    """largest clear gap (cm) between neighbouring bars on a column face (layout col_faces)"""
+    nb, nh = tie_faces(sec_); c0 = MAT["cover"] + td / 10.0; db = sec_["db"] / 10.0
+    return max((sec_["b"] - 2 * c0 - nb * db) / (nb - 1), (sec_["h"] - 2 * c0 - nh * db) / (nh - 1))
+def tie_legs(tp, sec_):
+    """tie legs per direction for shear (the smaller of the two directions) ; diamond legs × cos 45°"""
+    nb, nh = tie_faces(sec_); tp = TIE_ALIAS.get(tp, tp)
+    if tp == "X": return float(min(nb, nh))
+    if tp == "D": return 2.0 + 2 ** 0.5
+    if tp == "H": return float(min(2 + (2 if nb - 2 >= 2 else nb - 2), 2 + (2 if nh - 2 >= 2 else nh - 2)))
+    return 2.0
+def tie_auto(sec_, td):
+    nb, nh = tie_faces(sec_)
+    if max(nb, nh) <= 2: return "S"
+    if max(nb, nh) <= 3 and tie_clear(sec_, td) <= 15.0 + 1e-9: return "S"     # one middle bar a face, ≤ 15 cm clear from the corners
+    return "X"
+def tie_res(tp, sec_, td): tp = TIE_ALIAS.get(tp, tp); return tp if tp in TIE_PAT else tie_auto(sec_, td)
+def tie_ok(tp, sec_, td):
+    nb, nh = tie_faces(sec_); tp = TIE_ALIAS.get(tp, tp)
+    if tp == "S": return max(nb, nh) <= 2 or (max(nb, nh) <= 3 and tie_clear(sec_, td) <= 15.0 + 1e-9)
+    if tp == "X": return max(nb, nh) >= 3
+    if tp == "D": return nb == 3 and nh == 3
+    if tp == "H": return max(nb, nh) >= 4
+    return False
+def tie_txt(td, ts, tp): return "RB%d@%.2f" % (td, ts) + ("" if tp == "S" else " " + TIE_PAT[tp])
+def tie_coef(tp, sec_):
+    """extra bar length of one tie set beyond the outer hoop = A·b' + B·h' + K·hook + Dg·4√((b'/2)² + (h'/2)²)  (b' = b − 2·cover)"""
+    nb, nh = tie_faces(sec_); tp = TIE_ALIAS.get(tp, tp); A = B = K = Dg = 0.0
+    if tp == "X": A, B, K = nh - 2, nb - 2, 2 * (nb - 2 + nh - 2)
+    elif tp == "D": Dg, K = 1.0, 2.0
+    elif tp == "H":
+        if nb - 2 >= 2: A += 2.0 * (nb - 3) / (nb - 1); B += 2; K += 2
+        elif nb - 2 == 1: B += 1; K += 2
+        if nh - 2 >= 2: B += 2.0 * (nh - 3) / (nh - 1); A += 2; K += 2
+        elif nh - 2 == 1: A += 1; K += 2
+    return A, B, K, Dg
+def col_k(b, h, n):
+    """bars per b-face (the two faces along x, corners included) ; the rest go up the h-faces. The (k−1)+(m+1) bar gaps are shared in proportion to
+    the side lengths (ties → the b-faces): square 4 → 2/2, 6 → 3/2, 8 → 3/3, 10 → 4/3, 12 → 4/4, 14 → 5/4, 16 → 5/5 (per face) ; a long side gets more bars"""
+    n = int(n)
+    if n <= 4: return 2
+    sp = (n + 4) // 2 - 2
+    sb = int(math.floor(sp * b / float(b + h) + 0.5 + 1e-9))
+    return max(1, min(sp - 1, sb)) + 1
+def col_faces(b, h, n):
+    """(bars per b-face, bars per h-face), corners in both"""
+    k = col_k(b, h, n); return k, (int(n) - 2 * k) // 2 + 2
+def col_layers(b, h, n, db, td=0.6, cover=2.5):
+    """bar layers across the depth h (distance from the top face, area) from the real layout col_bars"""
+    L = {}
+    for _x, y in col_bars(b, h, n, db, td, cover): k_ = round(h / 2 - y, 6); L[k_] = L.get(k_, 0.0) + BAR_A[db]
+    return sorted(L.items())
 def col_section_capacity(b, h, nbar, db, cover=2.5, tie=0.6):
-    """P-M curve (phi applied) for symmetric bars in two faces (uniaxial)."""
+    """P-M curve (phi applied) about the depth h, bar layers from the real layout (col_layers)."""
     As_t = nbar * BAR_A[db]
     dprime = cover + tie + db / 20.0
-    layers = [(dprime, As_t / 2), (h - dprime, As_t / 2)]
-    if nbar >= 12:
-        layers = [(dprime, As_t * 4 / 12), (dprime + (h - 2 * dprime) / 3, As_t * 2 / 12), (dprime + 2 * (h - 2 * dprime) / 3, As_t * 2 / 12), (h - dprime, As_t * 4 / 12)]
-    elif nbar >= 8:
-        layers = [(dprime, As_t * 3 / 8), (h / 2, As_t * 2 / 8), (h - dprime, As_t * 3 / 8)]
+    layers = col_layers(b, h, nbar, db, tie, cover)
     Ag = b * h
     P0 = 0.85 * fc * (Ag - As_t) + fy * As_t
     phiPnmax = 0.80 * PHI_C * P0
@@ -1756,8 +2419,8 @@ def col_section_capacity(b, h, nbar, db, cover=2.5, tie=0.6):
 COL_NF = 24
 def col_bars(b, h, n, db, td=0.6, cover=2.5):
     """bar centres (cm, origin at the section centre ; x across b, y across h): k bars on each y-face, the rest up the x-faces
-    (4 → corners, 6 → 3+3, 8 → 3/2/3, 12 → 4/2/2/4 like col_section_capacity's layers)"""
-    dp = cover + td + db / 20.0; k = n // 2 if n < 8 else (3 if n < 10 else (4 if n < 14 else 5)); m = (n - 2 * k) // 2
+    (col_k: bar gaps shared by side length — square 4 → corners, 6 → 3+3, 8 → 3/2/3, 12 → 4/2/2/4 ; a long side gets more bars)"""
+    dp = cover + td + db / 20.0; k = col_k(b, h, n); m = (n - 2 * k) // 2
     x0, x1, y0, y1 = -b / 2 + dp, b / 2 - dp, -h / 2 + dp, h / 2 - dp; pts = []
     for i in range(k):
         x = x0 + (x1 - x0) * i / (k - 1) if k > 1 else 0.0; pts += [(x, y0), (x, y1)]
@@ -1804,7 +2467,7 @@ def _col_biax(b, h, n, db, td, Pu, Mx, My, cover=2.5):
     if Pu > pmax: return dict(cap=0.0, Pcap=pmax, ratio=Pu / pmax, ok_P=False, pmax=pmax)
     if not (math.isfinite(Mr) and math.isfinite(Pu)): return dict(cap=0.0, Pcap=pmax, ratio=99.0, ok_P=False, pmax=pmax, bad=True)   # = colBiaxJ
     if Mr < 1e-9: return dict(cap=0.0, Pcap=pmax, ratio=max(Pu, 0.0) / pmax, ok_P=True, pmax=pmax)
-    radial = Pu > 1.0; e = Mr / Pu if radial else 0.0          # radial (like MIDAS / ETABS): capacity on the ray through (Mu, Pu) ; Pu ≤ 0 → moment at constant P
+    radial = Pu > 1.0; e = Mr / Pu if radial else 0.0          # radial (as in FE programs): capacity on the ray through (Mu, Pu) ; Pu ≤ 0 → moment at constant P
     def at(th):
         g = (lambda q: q[0] * e - math.hypot(q[1], q[2])) if radial else (lambda q: q[0] - Pu)
         lo, hi = 0.1, 20.0 * max(b, h)
@@ -1837,7 +2500,13 @@ def _col_biax(b, h, n, db, td, Pu, Mx, My, cover=2.5):
 def col_check(sec_, Pu, Mx, My, Lu, kc=None, td=None):
     """slenderness per axis (x: depth b, y: depth h) + exact biaxial P-M ; returns (sl dict with resultant Mc, cap, ratio)"""
     td_ = td if td is not None else sec_.get("td", 6)
-    sx = slender(Pu, Mx, Lu, sec_["h"], sec_["b"], kc); sy = slender(Pu, My, Lu, sec_["b"], sec_["h"], kc)
+    sn_ = kc[2] if (kc and len(kc) > 2) else None
+    if sn_:                                                              # col_min: per-axis K (alignment chart with this section), lu, Cm
+        Kx_, Ky_ = sln_K(sn_, sec_)
+        sx = slender(Pu, Mx, sn_["lu"]["x"], sec_["h"], sec_["b"], (Kx_, kc[1]), sn_["cm"]["x"], sn_["r12"]["x"])
+        sy = slender(Pu, My, sn_["lu"]["y"], sec_["b"], sec_["h"], (Ky_, kc[1]), sn_["cm"]["y"], sn_["r12"]["y"])
+    else:
+        sx = slender(Pu, Mx, Lu, sec_["h"], sec_["b"], kc); sy = slender(Pu, My, Lu, sec_["b"], sec_["h"], kc)
     r_ = col_biax(sec_["b"], sec_["h"], sec_["n"], sec_["db"], td_, Pu, sx["Mc"], sy["Mc"])
     g_ = sx if sx["klr"] >= sy["klr"] else sy
     sl = dict(g_, Mc=math.hypot(sx["Mc"], sy["Mc"]), M2=math.hypot(sx["M2"], sy["M2"]), delta=max(sx["delta"], sy["delta"]),
@@ -1900,34 +2569,83 @@ def COLK(c):
     """(K, mode) of a column: per-column edit, else the design settings (par.col_K, par.col_mode) ; mode auto | short | long"""
     e = COLKE.get(c) or {}
     K = float(e.get("K") or PAR.get("col_K") or 1.0); mode = e.get("mode") or PAR.get("col_mode") or "auto"
-    return (max(0.5, min(K, 3.0)), mode if mode in ("auto", "short", "long") else "auto")
+    mode = mode if mode in ("auto", "short", "long") else "auto"
+    if COLMIN and not e.get("K") and c in SLN: return (1.0, mode, SLN[c])
+    return (max(0.5, min(K, 3.0)), mode)
 
-def slender(Pu, M2, Lu, b, h, kc=None):
-    """ACI 318 6.6.4 moment magnification (Cm = 1) ; kc = (K, mode): K effective length factor ; limit kLu/r 34 (braced, K ≤ 1) or 22 (sway, K > 1) ;
-    mode auto → long column when kLu/r > limit ; short → δ = 1 (warning when kLu/r > limit) ; long → always magnified"""
-    K, mode = kc or (1.0, "auto")
+SLN = {}                     # col_min: per column {lu, cm, r12, sbt, sbb (Σ 0.35·Ib/lb of the beams at the top / bottom joint per axis, m³), lc, lc2, ph, ps}
+def sln_K(sn, sec):
+    """braced-frame effective length factor per axis from the alignment chart (ACI R6.2.5, Ψ = Σ 0.70·Ic/lc ÷ Σ 0.35·Ib/lb ; far ends as built) —
+    closed form K = (3ΨAΨB + 1.4(ΨA+ΨB) + 0.64) / (3ΨAΨB + 2(ΨA+ΨB) + 1.28), 0.5 ≤ K ≤ 1.0 ; twin: slnKJ"""
+    out = []
+    for ax, (dep, wid) in (("x", (sec["b"], sec["h"])), ("y", (sec["h"], sec["b"]))):
+        Ic = wid * dep ** 3 / 12.0 / 1e8
+        pd_ = sn.get("ps")                                               # pedestal [b, h] cm when it differs from the column
+        Ip = ((pd_[1] * pd_[0] ** 3) if ax == "x" else (pd_[0] * pd_[1] ** 3)) / 12.0 / 1e8 if pd_ else Ic
+        cA = 0.7 * Ic / sn["lc"] + (0.7 * Ic / sn["lc2"] if sn.get("lc2") else 0.0)
+        cB = 0.7 * Ic / sn["lc"] + (0.7 * Ip / sn["ph"] if sn.get("ph") else 0.0)
+        bA, bB = sn["sbt"][ax], sn["sbb"][ax]
+        pA = cA / bA if bA > 1e-12 else 10.0; pB = cB / bB if bB > 1e-12 else 10.0
+        K = (3 * pA * pB + 1.4 * (pA + pB) + 0.64) / (3 * pA * pB + 2 * (pA + pB) + 1.28)
+        out.append(max(0.5, min(K, 1.0)))
+    return out[0], out[1]
+
+def slender(Pu, M2, Lu, b, h, kc=None, Cm=1.0, r12=None):
+    """ACI 318 6.6.4 moment magnification ; kc = (K, mode): K effective length factor ; limit kLu/r 34 (braced, K ≤ 1) or 22 (sway, K > 1) ;
+    mode auto → long column when kLu/r > limit ; short → δ = 1 (warning when kLu/r > limit) ; long → always magnified ;
+    col_min: Cm = 0.6 − 0.4·M1/M2 (6.6.4.5.3, M1/M2 = r12 > 0 double curvature) and limit min(34 + 12·r12, 40) (6.2.5.1) ; Cm = 1 when M2,min governs"""
+    K, mode = (kc[0], kc[1]) if kc else (1.0, "auto")
     Ig = b * h ** 3 / 12.0
     EI = 0.4 * MAT["Ec"] * Ig / (1 + 0.6)
     Pc = math.pi ** 2 * EI / (K * Lu * 100) ** 2
     r = 0.3 * h
-    klr = K * Lu * 100 / r; lim = 22.0 if K > 1.0 + 1e-9 else 34.0
+    klr = K * Lu * 100 / r; lim = 22.0 if K > 1.0 + 1e-9 else (min(34.0 + 12.0 * r12, 40.0) if r12 is not None else 34.0)
     emin = 1.5 + 0.03 * h
+    if Pu * emin / 100.0 > M2: Cm = 1.0
     M2 = max(M2, Pu * emin / 100.0)
     long_ = mode == "long" or (mode == "auto" and klr > lim)
     base = dict(klr=klr, lim=lim, K=K, mode=mode, kind="long" if long_ else "short", warn=(mode == "short" and klr > lim) or klr > 100, Pc=Pc, M2=M2, emin=emin)
     if not long_:
         return dict(base, delta=1.0, Mc=M2)
-    delta = max(1.0, 1.0 / (1 - Pu / (0.75 * Pc))) if Pu < 0.75 * Pc else 99.0
-    return dict(base, delta=delta, Mc=delta * M2)
+    delta = max(1.0, Cm / (1 - Pu / (0.75 * Pc))) if Pu < 0.75 * Pc else 99.0
+    return dict(base, delta=delta, Mc=delta * M2, Cm=Cm)
 
 COL_CANDS = [dict(b=20, h=20, n=4, db=12), dict(b=20, h=20, n=4, db=16), dict(b=25, h=25, n=4, db=16), dict(b=25, h=25, n=8, db=16),
              dict(b=30, h=30, n=8, db=16), dict(b=30, h=30, n=8, db=20), dict(b=35, h=35, n=8, db=20), dict(b=40, h=40, n=12, db=20), dict(b=50, h=50, n=12, db=25)]
+# par.col_shape = "rect": rectangular sections join the automatic list (sorted by area, then steel) ; long side placed along the larger moment in the design loop
+# par.col_min (setup "เสาเล็กที่สุด"): ACI 6.2.5 / 6.6.4 refinements (K from the alignment chart of the braced frame, Cm from the column end moments,
+#   lu = clear height under the beams, kLu/r limit 34 + 12 M1/M2 ≤ 40), rectangular sizes grown one side at a time, beam stubs past exterior columns
+#   for the hooked top bars (stub.json) before any column widening, column widening only in the direction of the beam that needs it
+COLMIN = bool(PAR.get("col_min"))
+COL_SHAPE = "rect" if (str(PAR.get("col_shape", "square")) == "rect" or COLMIN) else "square"
+COL_RECT = [dict(b=30, h=20, n=6, db=12), dict(b=30, h=20, n=6, db=16), dict(b=40, h=20, n=6, db=16), dict(b=40, h=25, n=8, db=16), dict(b=50, h=25, n=8, db=16),
+            dict(b=50, h=30, n=10, db=16), dict(b=60, h=30, n=10, db=20), dict(b=60, h=40, n=12, db=20)]
+if COL_SHAPE == "rect": COL_CANDS = sorted(COL_CANDS + COL_RECT, key=lambda s_: (s_["b"] * s_["h"], s_["n"] * BAR_A[s_["db"]]))
 CURVES = {i: col_section_capacity(c["b"], c["h"], c["n"], c["db"]) for i, c in enumerate(COL_CANDS)}
 # drift control: smallest column candidate for every column not fixed by the user (col_min.json, raised after the drift check → RERUN)
 _CMF = P_DIR + "/col_min.json"
 COL_K0 = min(int(_fb_load(_CMF).get("k", 0)), len(COL_CANDS) - 1)
 COL0 = COL_CANDS[COL_K0]
 COLEDIT = EDITS.get("col", {}) or {}        # column sections fixed by the user on the 3D model page
+# column sizes read from the drawing (PROJ col_dims {col: [b, h] cm}, rectangles only): the size is kept, bars sized (ρ 1–4 %, clear gaps ok), then +5 cm steps
+COL_DIMS = {c_: (int(v_[0]), int(v_[1])) for c_, v_ in (PROJ.get("col_dims") or {}).items() if v_ and len(v_) >= 2}
+def _dim_cands(b0, h0):
+    out = []
+    grow = [(g_, g_) for g_ in range(0, 25, 5)]
+    if COLMIN: grow = sorted(((gb, gh) for gb in range(0, 25, 5) for gh in range(0, 25, 5)), key=lambda t: ((b0 + t[0]) * (h0 + t[1]), abs(t[0] - t[1])))   # one side at a time, smallest area first
+    for gb_, gh_ in grow:
+        b_, h_ = b0 + gb_, h0 + gh_; L_ = []
+        for n_ in (4, 6, 8, 10, 12, 14, 16):
+            for db_ in (12, 16, 20, 25):
+                rho_ = n_ * BAR_A[db_] / (b_ * h_)
+                if not (0.01 - 1e-9 <= rho_ <= 0.04): continue
+                nb_, nh_ = col_faces(b_, h_, n_); c0_ = 2 * (2.5 + 0.6)
+                if min((b_ - c0_ - nb_ * db_ / 10) / (nb_ - 1), (h_ - c0_ - nh_ * db_ / 10) / (nh_ - 1)) < max(4.0, 1.5 * db_ / 10): continue
+                L_.append(dict(b=b_, h=h_, n=n_, db=db_))
+        out += sorted(L_, key=lambda s_: (s_["n"] * BAR_A[s_["db"]], s_["n"]))
+    return out or [dict(b=b0, h=h0, n=4, db=12)]
+DIMC = {c_: _dim_cands(*v_) for c_, v_ in COL_DIMS.items()}
+def CANDS_OF(c_): return DIMC.get(c_) or COL_CANDS
 # ---------------------------------------------------------------- FLAT-SLAB ROOF (flatslab.py: DDM + punching shear) — loads straight to the columns
 FLAT = None
 if FLAT_ON:
@@ -1940,7 +2658,7 @@ if FLAT_ON:
                            bars=EDITS.get("fsbar") or {}, method=PAR.get("flat_method") or _fp.get("method", "ddm")),
                       dict(fc=MAT["fc"], fy=MAT["fy"], kD=KD, kL=KL, phi_b=PHI_B, phi_v=PHI_V, cover=MAT["cover_slab"], gamma=MAT["gamma_c"], Hc=GEO["col_h"]))
     FLAT["z_top"] = GEO["z_roof"]
-    for _c, (_PD, _PL) in FLAT["col_P"].items(): COL_LOAD[_c]["roofD"] += _PD; COL_LOAD[_c]["roofL"] += _PL
+    for _c, (_PD, _PLf) in FLAT["col_P"].items(): COL_LOAD[_c]["roofD"] += _PD; COL_LOAD[_c]["roofL"] += _PLf      # (_PL is the pool module)
     EDIT_LOG.append("หลังคาพื้น Flat Slab (" + ("FEM" if FLAT.get("method") == "fem" else "DDM") + "): %d แผง หนา %.3f ม.%s ; DL %.0f (รวม SDL %.0f) LL %.0f กก./ตร.ม. ; เฉือนทะลุผ่าน %d/%d ต้น%s" % (
         len(FLAT["panels"]), FLAT["t"], (" + แป้นหัวเสา (drop panel) หนา %.3f ม." % FLAT["drop_t"]) if FLAT["head"] == "drop" else (" + หัวเสาบาน %.2f ม." % FLAT["cap"] if FLAT["head"] == "cap" else ""),
         FLAT["wD"], FLAT["SDL"], FLAT["LL"], sum(1 for v in FLAT["cols"].values() if v["ok"]), len(FLAT["cols"]),
@@ -1979,7 +2697,7 @@ SW_LAT = []
 for g_ in SW_LEGS:
     _Ie = _SW.I_eq(g_["lw"] * 100.0, g_["t"], SW_HL, NSTORY, GEO["col_h"] * 100.0, MAT["Ec"]); _oo = 0.0        # in-plane only (a thin wall bending out of plane is not a lateral element)
     SW_LAT.append(dict(id=g_["id"], x=(g_["x1"] + g_["x2"]) / 2, y=(g_["y1"] + g_["y2"]) / 2, kx=_Ie if g_["orient"] == "x" else _oo, ky=_Ie if g_["orient"] == "y" else _oo, orient=g_["orient"]))
-# lateral model: "frame" (MIDAS-style) = rigid floor diaphragms (master node at the floor centre of mass) in the 3D frame, wall legs as members, story
+# lateral model: "frame" = rigid floor diaphragms (master node at the floor centre of mass) in the 3D frame, wall legs as members, story
 #   forces at the CM (+ accidental torsion ±5 % for seismic, wind at the plan centre) — the frame shares the load ; "share" = the older hand share (lat_share)
 #   put at the column tops ; "auto" → frame for 2+ storeys or a building with walls
 LAT_MODEL = str(PAR.get("lat_model", "auto"))
@@ -1991,7 +2709,12 @@ COL3D = _fb_load(_C3F) if D3 else {}; SW3D = _fb_load(_S3F) if D3 else {}
 _RD = str(PAR.get("roof_diaph", "auto"))
 _ROOF_FLEX = _RD == "flexible" or (_RD == "auto" and not FLAT_ON and not (EXPL and any(int(z_.get("lev", 1)) == NSTORY + 1 for z_ in SLABS)))
 _CM3F = P_DIR + "/colmin3d.json"; COLMIN3D = {k_: int(v_) for k_, v_ in _fb_load(_CM3F).items()} if D3 else {}
-_HWF = P_DIR + "/hookw.json"; HOOKW = {k_: int(v_) for k_, v_ in _fb_load(_HWF).items()}      # column width (cm) the hooked top bars of its beams need
+_HWF = P_DIR + ("/hookw_min.json" if COLMIN else "/hookw.json"); HOOKW = {k_: (int(v_) if not isinstance(v_, dict) else {a_: int(w_) for a_, w_ in v_.items()}) for k_, v_ in _fb_load(_HWF).items()}      # column width (cm) the hooked top bars of its beams need (col_min: per beam direction {x, y})
+_STF = P_DIR + "/stub.json"
+def _hook_fits(c, sec):
+    w_ = HOOKW.get(c, 0)
+    if isinstance(w_, dict): return sec["b"] >= w_.get("x", 0) and sec["h"] >= w_.get("y", 0)       # beam along x needs the column side along x (b)
+    return min(sec["b"], sec["h"]) >= w_
 _AX3F = P_DIR + "/ax3d.json"; AX3D = _fb_load(_AX3F) if D3 else {}         # torsional amplification Ax per level (มยผ. 1301/1302-61 eq. 3.5-2) of the last pass
 TORS3D = []                                   # torsional irregularity check per storey / direction
 SW_WPM = sum(g_["t"] / 100.0 * g_["lw"] * MAT["gamma_c"] for g_ in SW_LEGS)       # wall weight per metre of height (kg/m)
@@ -2158,7 +2881,7 @@ if SW_LEGS:
     if WINDR.get("on"):
         _FW = _wall_forces([(s_["Vx"], s_["Vy"], s_["h"]) for s_ in WINDR["stories"]] if WINDR.get("stories") else [(WINDR["dir"]["x"]["F"], WINDR["dir"]["y"]["F"], GEO["col_h"])], SW_STV.setdefault("W", {}))
     else: _FW = {}
-    if D3 and SW3D:                          # MIDAS-style: the wall forces of the 3D frame (diaphragm share, accidental torsion) of the last pass
+    if D3 and SW3D:                          # D3: the wall forces of the 3D frame (diaphragm share, accidental torsion) of the last pass
         for _g, _o in SW3D.items():
             if "E" in _o and SEISR.get("on"): _FE[_g] = tuple(_o["E"]); SW_STV.setdefault("E", {})[_g] = [[v_, v_] for v_ in _o.get("stE", [])]
             if "W" in _o and WINDR.get("on"): _FW[_g] = tuple(_o["W"]); SW_STV.setdefault("W", {})[_g] = [[v_, v_] for v_ in _o.get("stW", [])]
@@ -2183,9 +2906,13 @@ if SW_LEGS:
                   NE=float((SW3D.get(g_["id"]) or {}).get("NE", 0.0)) if D3 else 0.0, NW=float((SW3D.get(g_["id"]) or {}).get("NW", 0.0)) if D3 else 0.0,
                   ME0=_FE.get(g_["id"], (0, 0, 0))[2], MW0=_FW.get(g_["id"], (0, 0, 0))[2])
         _gv = list(SW_GRAV.get(g_["wall"], [0.0, 0.0]))     # + the beams / slab edges bearing on the wall (wallcut)
+        if FEM_ON:                                          # FEM slabs: their tributary share out, the plate reactions on the wall in
+            for sid_, v_ in (SW_GSRC.get(g_["wall"]) or {}).items():
+                if sid_ in _FEMSIDS: _gv[0] -= v_[0]; _gv[1] -= v_[1]
+            _gv[0] += float((SW_FEM.get(g_["wall"]) or [0.0, 0.0])[0]); _gv[1] += float((SW_FEM.get(g_["wall"]) or [0.0, 0.0])[1])
         _lr = SW_ROOF.get(g_["wall"])
         if _lr:                                             # lift-roof slab: self weight + 50 kg/m² finish, LL (maintenance) on the core
-            _A = (_lr["x"][1] - _lr["x"][0]) * (_lr["y"][1] - _lr["y"][0]); _gv[0] += _A * (_lr["t"] * MAT["gamma_c"] + 50.0); _gv[1] += _A * _lr["LL"]
+            _A = (_lr["x"][1] - _lr["x"][0]) * (_lr["y"][1] - _lr["y"][0]); _gv[0] += _A * (_lr["t"] * MAT["gamma_c"] + 50.0) + _lr.get("P", 0.0); _gv[1] += _A * _lr["LL"]
         _hwl = SW_ZT(g_) - (GEO["ftg_base"] + GEO["ftg_t"])   # this leg's height (its top level / overrun)
         d_ = _SW.design_leg(g_, F_, _mat, _special, NSTORY, _hwl, (float(w_.get("Pd", 0) or 0) + _gv[0]) * fr_, (float(w_.get("Pl", 0) or 0) + _gv[1]) * fr_, _cmb)
         d_["F"] = F_; d_["hw"] = _hwl; _legd.append(d_)
@@ -2199,12 +2926,20 @@ if SW_LEGS:
         _My = max(0.7 * sum(q_["F"]["ME0"] for q_ in lg_ if q_["leg"]["orient"] == "x"), sum(q_["F"]["MW0"] for q_ in lg_ if q_["leg"]["orient"] == "x"))
         _Mx = max(0.7 * sum(q_["F"]["ME0"] for q_ in lg_ if q_["leg"]["orient"] == "y"), sum(q_["F"]["MW0"] for q_ in lg_ if q_["leg"]["orient"] == "y"))
         _pit = float(w_.get("pit", 1.2 if w_.get("kind") == "core" else 0.0) or 0.0)      # lift pit: the core's pile cap is the pit floor
+        _frb = {k_: v_ for k_, v_ in (w_.get("ftg_rb") or {}).items() if k_ != "sump"} or None; _sump = (w_.get("ftg_rb") or {}).get("sump")
         if PAR.get("ftg_kind", "pile") == "pile":        # pile caps (project default): the wall / core stands on its own pile group
             _pc = PILE_CAT[LOAD["pile"]]; _PaW = min(LOAD["pile_Pa"], _pc["Pst"])
-            ft_ = _SW.footing_pile([q_["leg"] for q_ in lg_], PDw, PLw, _Mx, _My, _PaW, 0.25 * _PaW, _pc["D"], MAT["fc"], MAT["fy"], MAT["cover_ftg"], MAT["gamma_c"], fix=w_.get("ftg_rb"))
+            ft_ = _SW.footing_pile([q_["leg"] for q_ in lg_], PDw, PLw, _Mx, _My, _PaW, 0.25 * _PaW, _pc["D"], MAT["fc"], MAT["fy"], MAT["cover_ftg"], MAT["gamma_c"], fix=_frb)
         else:
-            ft_ = _SW.footing([q_["leg"] for q_ in lg_], PDw, PLw, _Mx, _My, LOAD["qa"] * 1000.0, MAT["fc"], MAT["fy"], MAT["cover_ftg"], MAT["gamma_c"], fix=w_.get("ftg_rb"))
+            ft_ = _SW.footing([q_["leg"] for q_ in lg_], PDw, PLw, _Mx, _My, LOAD["qa"] * 1000.0, MAT["fc"], MAT["fy"], MAT["cover_ftg"], MAT["gamma_c"], fix=_frb)
             ft_["kind"] = "spread"
+        if _sump and float(_sump.get("L") or 0) > 0 and float(_sump.get("B") or 0) > 0:      # sump pit in the pit floor: bars cut by it put back beside it (as many as cut, half each side), ld past the opening
+            _sL, _sB, _sD = float(_sump["L"]), float(_sump["B"]), float(_sump.get("D") or 0.3); _sp = ft_["s"] / 100.0; _ld = 40 * ft_["db"] / 1000.0
+            _nx = max(1, math.ceil(_sB / _sp)); _ny = max(1, math.ceil(_sL / _sp))
+            ft_["sump"] = dict(L=_sL, B=_sB, D=_sD, nx=_nx, ny=_ny, ex=math.ceil(_nx / 2), ey=math.ceil(_ny / 2), db=int(ft_["db"]), Lx=_sL + 2 * _ld, Ly=_sB + 2 * _ld,
+                               ok=bool(_sD <= ft_["t"] - 0.20), txt="บ่อพักน้ำ %.2f×%.2f ลึก %.2f ม.: เสริมรอบช่อง ข้างละ %d-DB%d (แนว X ยาว %.2f) และ %d-DB%d (แนว Y ยาว %.2f) ; พื้นใต้บ่อพักหนา %.2f ม." % (
+                                   _sL, _sB, _sD, math.ceil(_nx / 2), int(ft_["db"]), _sL + 2 * _ld, math.ceil(_ny / 2), int(ft_["db"]), _sB + 2 * _ld, ft_["t"] - _sD))
+            if not ft_["sump"]["ok"]: ft_["ok"] = False; ft_["sump_ng"] = "บ่อพักน้ำลึก %.2f ม. — พื้นใต้บ่อเหลือ %.2f < 0.20 ม." % (_sD, ft_["t"] - _sD)
         ft_["pit"] = _pit; ft_["ztop"] = round(min(GEO["ftg_base"] + GEO["ftg_t"], GEO["floor_top"] - _pit - 0.15) if _pit > 0 else GEO["ftg_base"] + GEO["ftg_t"], 3)
         _wd.append(dict(id=w_["id"], kind=w_.get("kind", "wall"), rec=w_, legs=[q_["leg"]["id"] for q_ in lg_], PD=PDw, PL=PLw, Mx=_Mx, My=_My, ftg=ft_,
                         ok=all(q_["ok"] for q_ in lg_) and ft_["ok"]))
@@ -2213,8 +2948,16 @@ if SW_LEGS:
     for wid_, r_ in SW_ROOF.items():
         EDIT_LOG.append("พื้นหลังคาลิฟต์ %s: %.2f × %.2f ม. หนา %.0f ซม. ที่ระดับ +%.2f (น้ำหนักลงผนังแกนลิฟต์)" % (wid_, r_["x"][1] - r_["x"][0], r_["y"][1] - r_["y"][0], 100 * r_["t"],
                         max(SW_ZT(g_) for g_ in SW_LEGS if g_["wall"] == wid_)))
-    SWALL = dict(on=True, full=SW_FULL, roofs={k_: dict(v_, z=max(SW_ZT(g_) for g_ in SW_LEGS if g_["wall"] == k_)) for k_, v_ in SW_ROOF.items()}, special=_special, legs=_legd, walls=_wd, hw=_hw, ped_h=_ped_h, frac=_wf.get("wall_frac"), dual=_wf.get("dual"),
+    for q_ in _legd:                      # lift-pit walls: the core walls below the ground floor hold the soil (and water) back
+        w0_ = next((w_ for w_ in _wd if w_["id"] == q_["leg"]["wall"]), None); _hp = float((w0_ or {}).get("ftg", {}).get("pit") or 0.0)
+        if not w0_ or _hp <= 0 or not q_.get("ver"): continue
+        _hpw = round(GEO["floor_top"] - float(w0_["ftg"].get("ztop", GEO["floor_top"] - _hp - 0.15)), 3)
+        _ck = _SW.pit_wall(_hpw, q_["t"], q_.get("curt", 1), int(q_["ver"]["db"]), float(q_["ver"]["s"]), MAT["fc"], MAT["fy"])
+        q_["checks"] = list(q_["checks"]) + [_ck]; q_["ok"] = bool(q_["ok"] and _ck[1])
+    SWALL = dict(on=True, full=SW_FULL, roofs={k_: dict(v_, z=max(SW_ZT(g_) for g_ in SW_LEGS if g_["wall"] == k_), **_SW.roof_design(v_, MAT["fc"], MAT["fy"], MAT["gamma_c"])) for k_, v_ in SW_ROOF.items()}, special=_special, legs=_legd, walls=_wd, hw=_hw, ped_h=_ped_h, frac=_wf.get("wall_frac"), dual=_wf.get("dual"),
                  ok=all(q_["ok"] for q_ in _legd) and all(w_["ok"] for w_ in _wd))
+    for k_, r_ in SWALL["roofs"].items():
+        if r_.get("warn"): EDIT_LOG.append("⚠ หลังคาลิฟต์ %s: %s" % (k_, r_["warn"]))
     EDIT_LOG.append("ผนังรับแรงเฉือน: รับแรงด้านข้าง X %.0f %% / Y %.0f %% ของแรงเฉือนชั้น ; %s ; %d/%d ผืนผ่าน" % (
         100 * (SWALL["frac"] or {}).get("x", 0), 100 * (SWALL["frac"] or {}).get("y", 0), "ผนังพิเศษ (ACI 18.10)" if _special else "ผนังทั่วไป (ACI บทที่ 11)", sum(1 for q_ in _legd if q_["ok"]), len(_legd)))
 def seis_col(c, Pg_c, Pg_p, colD, colL, pedD, pedL, Mcol, Mped, bb_, hh_, cur, pdim=None, pcur=None):
@@ -2245,7 +2988,7 @@ def seis_col_b(c, Pg_c, Pg_p, colD, colL, pedD, pedL, Mx, My, Mpx, Mpy, sec_, ps
     out = []; rcm = rpm = 0.0; U_ = roof_up(c)
     sets = [(SEISR, CODE["E_combos"], "E", ("x", "y")), (WINDR, CODE["W_combos"], "W", ("x", "y"))]
     if not WINDR.get("on") and U_ > 0: sets.append((dict(on=True, Vi={c: dict(Mx=0.0, My=0.0)}), [x for x in CODE["W_combos"] if x[1] == 0], "W", ("u",)))
-    f3_ = COL3D.get(c) if D3 else None              # MIDAS-style: lateral N, M of the column / pedestal from the 3D frame (diaphragm, ±5 % torsion) of the last pass
+    f3_ = COL3D.get(c) if D3 else None              # D3: lateral N, M of the column / pedestal from the 3D frame (diaphragm, ±5 % torsion) of the last pass
     for R_, combos, lat, dirs in sets:
       if not R_.get("on") or (c not in R_["Vi"] and not (f3_ and lat in f3_)): continue
       v = R_["Vi"].get(c) or dict(Mx=0.0, My=0.0)
@@ -2293,6 +3036,33 @@ def frame_model(colsec, with_lat=True):
                 _colz[sid].add(_lz(l))
                 if l["level"] == F and sid not in NO_UPPER: _colz[sid] |= set(_ZS)
             elif sid in LN: _pos[sid].add(l["fixed"])
+    # analysis FEM: mesh of every cast-in-place two-way slab (≥ 8 divisions a side, ≤ 0.5 m) ; its edge points become nodes of the edge beams
+    _fem = []; _FEMTRIB = dict(D=0.0, L=0.0)
+    if FEM_ON:
+        for z in SLABS:
+            if z["kind"] != "twoway" or z.get("open") or z["id"] in UPPER_GS or z.get("elv"): continue      # pool base on its own lower beams: tributary method
+            lv_ = int(z.get("lev") or 1); zz_ = (LEVZ[lv_] if (EXPL and lv_ > 1) else GEO["floor_top"])
+            (x0_, x1_), (y0_, y1_) = z["x"], z["y"]
+            nx_ = max(8, int(math.ceil((x1_ - x0_) / 0.5 - 1e-9))); ny_ = max(8, int(math.ceil((y1_ - y0_) / 0.5 - 1e-9)))
+            gx_ = [x0_ + (x1_ - x0_) * i / nx_ for i in range(nx_ + 1)]; gy_ = [y0_ + (y1_ - y0_) * j / ny_ for j in range(ny_ + 1)]
+            t_ = float(z.get("t") or SLAB_SEC["S1"]["t"])
+            qD_ = float(z["qD"]) if z.get("qD") is not None else (SLAB_SEC["S1"]["t"] * 2400 + LOAD["SDL"])
+            qL_ = float(z["qL"]) if z.get("qL") is not None else LOAD["LL"]
+            _fem.append(dict(id=z["id"], z=zz_, lev=lv_, gx=gx_, gy=gy_, t=t_, qD=qD_, qL=qL_, x=z["x"], y=z["y"], stk=1))
+            if not EXPL and lv_ == 1:            # typical floors 2..N: the same slab on every storey of the plan (its own LL / SDL / deleted slabs per floor)
+                for j_, zs_ in enumerate(_ZS):
+                    fv_ = FVAR.get(j_ + 2)
+                    if fv_ and fvar_on(fv_) and z["id"] in set(fv_["del_slabs"]): continue
+                    qL2_ = (float(fv_["LL"]) if (fv_ and fvar_on(fv_) and fv_["LL"] is not None) else qL_)
+                    qD2_ = qD_ + ((float(fv_["SDL"]) - LOAD["SDL"]) if (fv_ and fvar_on(fv_) and fv_["SDL"] is not None) else 0.0)
+                    _fem.append(dict(id=z["id"], z=zs_, lev=lv_, gx=gx_, gy=gy_, t=t_, qD=qD2_, qL=qL2_, x=z["x"], y=z["y"], stk=j_ + 2))
+            for lid, l in LN.items():
+                if l["level"] != F or LEV(l) != lv_ or l["mat"] == ST: continue
+                if l["orient"] == "x" and min(abs(l["fixed"] - y0_), abs(l["fixed"] - y1_)) < 1e-3:
+                    _pos[lid] |= {v_ for v_ in gx_ if l["a"] - 1e-6 <= v_ <= l["b"] + 1e-6}
+                if l["orient"] == "y" and min(abs(l["fixed"] - x0_), abs(l["fixed"] - x1_)) < 1e-3:
+                    _pos[lid] |= {v_ for v_ in gy_ if l["a"] - 1e-6 <= v_ <= l["b"] + 1e-6}
+    _femids = {f_["id"] for f_ in _fem}
     for cv in CBEAMS:
         for kind_, sid_, pos_ in cv["ends"]:
             if kind_ == "beam": _pos[sid_].add(pos_)
@@ -2304,14 +3074,14 @@ def frame_model(colsec, with_lat=True):
         return dict(E=_Ec, G=_Gc, A=b * h, Iy=kI * b * h ** 3 / 12, Iz=kI * h * b ** 3 / 12, J=0.15 * J)
     for c in _cols:                                          # columns: base (footing top) → floor → (line levels) → top
         x_, y_ = cxy(c); zb = GEO["ftg_base"] + GEO["ftg_t"]; cs_ = colsec[c]
-        zs = sorted(z_ for z_ in _colz[c] if z_ > zb + 1e-6)
+        zs = sorted({round(z_, 3) for z_ in _colz[c] if z_ > zb + 1e-6})          # rounded like the node keys: 9.549999… and 9.55 are one level, not a zero-length segment
         if c in PLANTED: zb = LEVZ[PLANT_BASE[c]] if (EXPL and c in PLANT_BASE) else GEO["floor_top"]; zs = [z_ for z_ in zs if z_ > zb + 1e-6]
         nb = _nd(x_, y_, zb)
         if c not in PLANTED: _supp[nb] = [True] * 6
         prev = nb; zp = zb
         for z_ in zs:
             n_ = _nd(x_, y_, z_); sec_ = cs_["psec"] if z_ <= GEO["floor_top"] + 1e-6 else cs_["sec"]
-            pr_ = _rc(sec_["b"], sec_["h"], 0.70); e_ = dict(n1=prev, n2=n_, rel=[], kind="col", col=c, ped=z_ <= GEO["floor_top"] + 1e-6, **pr_)
+            pr_ = _rc(sec_["b"], sec_["h"], KI_C); e_ = dict(n1=prev, n2=n_, rel=[], kind="col", col=c, ped=z_ <= GEO["floor_top"] + 1e-6, **pr_)
             _eload["D"][len(_els)] = (0.0, 0.0, -sec_["b"] * sec_["h"] / 1e4 * MAT["gamma_c"]); _colseg[c].append(len(_els)); _els.append(e_); prev = n_; zp = z_
     # lateral levels (story tops) ; wall legs as vertical members (D3): gross section × 0.70, shear deformation (5/6 A), fixed at the wall footing top
     _LZ = [LEVZ[k_] for k_ in range(2, NSTORY + 2)] if EXPL else ([GEO["floor_top"] + sum(STORY_H[:j]) for j in range(1, NSTORY)] + [GEO["z_roof"]])
@@ -2321,7 +3091,7 @@ def frame_model(colsec, with_lat=True):
         for g_ in SW_LEGS:
             xw, yw = (g_["x1"] + g_["x2"]) / 2, (g_["y1"] + g_["y2"]) / 2; t_, lw_ = g_["t"] / 100.0, g_["lw"]
             bx, by = (lw_, t_) if g_["orient"] == "x" else (t_, lw_)          # plan size along x / y
-            pr_ = dict(E=_Ec, G=_Gc, A=bx * by, Iz=0.70 * by * bx ** 3 / 12, Iy=0.70 * bx * by ** 3 / 12, J=0.15 * (1 / 3.0) * min(bx, by) ** 3 * max(bx, by), Asy=5 / 6.0 * bx * by, Asz=5 / 6.0 * bx * by)
+            pr_ = dict(E=_Ec, G=_Gc, A=bx * by, Iz=KI_C * by * bx ** 3 / 12, Iy=KI_C * bx * by ** 3 / 12, J=0.15 * (1 / 3.0) * min(bx, by) ** 3 * max(bx, by), Asy=5 / 6.0 * bx * by, Asz=5 / 6.0 * bx * by)
             z0_ = _wz0.get(g_["wall"], GEO["ftg_base"] + GEO["ftg_t"]); nb = _nd(xw, yw, z0_, "W"); _supp[nb] = [True] * 6; prev = nb; _wallseg[g_["id"]] = []
             _zw = [z_ for z_ in _LZ if z0_ + 1e-6 < z_ <= SW_ZL(g_) + 1e-6]
             if float(g_.get("ext") or 0.0) > 0.05: _zw.append(SW_ZT(g_))           # lift overrun: a free top segment above the last diaphragm
@@ -2367,6 +3137,10 @@ def frame_model(colsec, with_lat=True):
         _fg = [(min(l["a"], _sxl[0]) if k2 == 0 else _sxl[k2], max(l["b"], _sxl[k2 + 1]) if k2 == len(_sxl) - 2 else _sxl[k2 + 1])
                for k2 in range(len(_sxl) - 1) if _fon and "%s-%d" % (lid, k2 + 1) in _fv["del_spans"]]
         _fDL = dict(zip(("D", "L"), floor_items(l, _fv)[:2])) if _fon else dict(D=l["D"], L=l["L"])
+        if _femids: _fDL = {k_: [it_ for it_ in v_ if it_[3] not in _femids] for k_, v_ in _fDL.items()}      # FEM slabs load the beams through the plates
+        if _femids:                     # slab load the tributary method gave this beam (check: plates q·A − this = load on slab edges without a beam)
+            _fD0 = dict(zip(("D", "L"), floor_items(l, _fv)[:2])) if _fon else dict(D=l["D"], L=l["L"])
+            for k_ in ("D", "L"): _FEMTRIB[k_] += sum((it_[1] - it_[0]) * it_[2] for it_ in _fD0[k_] if it_[3] in _femids)
         for p0, p1 in zip(fine[:-1], fine[1:]):
             if p1 - p0 < 1e-4: continue
             pm = (p0 + p1) / 2; k_ = max(0, min(len(l["sups"]) - 2, sum(1 for _s, q in l["sups"] if q < pm) - 1))
@@ -2374,7 +3148,7 @@ def frame_model(colsec, with_lat=True):
             if steel: pr_ = sprops(STEEL_SEC[l["marks"][k_]]); props = dict(E=_Es, G=_Es / 2.6, A=pr_["A"] * 1e-4, Iy=pr_["Ix"] * 1e-8, Iz=pr_["Iy"] * 1e-8, J=1e-9)
             else:
                 bs = next((s_ for s_ in BEAM_SPANS if s_["line"] == lid and s_["x1"] - 1e-6 <= pm <= s_["x2"] + 1e-6), None)
-                props = _rc(bs["b"], bs["h"], 0.35) if bs else _rc(l["b_"] * 100, l["h_"] * 100, 0.35)
+                props = _rc(bs["b"], bs["h"], KI_B) if bs else _rc(l["b_"] * 100, l["h_"] * 100, KI_B)
             rel = []
             s0, s1 = supi.get(round(p0, 4)), supi.get(round(p1, 4))
             if s0 and s0[0] in _pin: rel.append(4)
@@ -2436,11 +3210,37 @@ def frame_model(colsec, with_lat=True):
     for cv in CBEAMS:                                        # curved beams as straight sub-elements along the arc
         z_ = cv["z"] if cv["level"] == MID else (GEO["floor_top"] if cv["level"] == F else GEO["z_roof"]); pts = cv["g"]["pts"]
         for (xa, ya), (xb, yb) in zip(pts[:-1], pts[1:]):
-            ei = len(_els); _els.append(dict(n1=_nd(xa, ya, z_), n2=_nd(xb, yb, z_), rel=[], kind="curve", cv=cv["id"], **_rc(cv["b"], cv["h"], 0.35)))
+            ei = len(_els); _els.append(dict(n1=_nd(xa, ya, z_), n2=_nd(xb, yb, z_), rel=[], kind="curve", cv=cv["id"], **_rc(cv["b"], cv["h"], KI_B)))
             _eload["D"][ei] = (0.0, 0.0, -cv["wD"]); _eload["L"][ei] = (0.0, 0.0, -cv["wL"])
     for c, (D_, L_) in CPL.items():
         if c in _colseg and _colseg[c]: n_ = _els[_colseg[c][-1]]["n2"]; _addn("D", n_, [0, 0, -D_, 0, 0, 0]); _addn("L", n_, [0, 0, -L_, 0, 0, 0])
-    cases = {"D": dict(nodal=_nodal["D"], elem=_eload["D"]), "L": dict(nodal=_nodal["L"], elem=_eload["L"])}
+    _plates, _plq = [], {"D": {}, "L": {}}; _Ks_ = 1.0 if FRAME_IG == "gross" else 0.25          # slabs cracked: 0.25 Ig (ACI 318-19 6.6.3.1.1)
+    for f_ in _fem:
+        f_["p0"] = len(_plates); gx_, gy_ = f_["gx"], f_["gy"]
+        for i in range(len(gx_) - 1):
+            for j in range(len(gy_) - 1):
+                ns_ = [_nd(gx_[i], gy_[j], f_["z"]), _nd(gx_[i + 1], gy_[j], f_["z"]), _nd(gx_[i + 1], gy_[j + 1], f_["z"]), _nd(gx_[i], gy_[j + 1], f_["z"])]
+                pi_ = len(_plates); _plates.append(dict(n=ns_, a=gx_[i + 1] - gx_[i], b=gy_[j + 1] - gy_[j], D=_Ks_ * _Ec * f_["t"] ** 3 / (12 * (1 - 0.04)), slab=f_["id"], i=i, j=j))
+                _plq["D"][pi_] = f_["qD"]; _plq["L"][pi_] = f_["qL"]
+        f_["p1"] = len(_plates)
+    # FEM: a plate edge over a shear wall / lift core (no beam there) bears on the wall — held vertically (its reaction = slab load on the wall, SW_FEM)
+    _plw = {}
+    if _fem and _SWLG:
+        _bn = {n_ for e_ in _els for n_ in (e_["n1"], e_["n2"])}
+        for f_ in _fem:
+            (x0_, x1_), (y0_, y1_) = f_["x"], f_["y"]
+            for gxv in f_["gx"]:
+                for gyv in f_["gy"]:
+                    if not (abs(gxv - x0_) < 1e-6 or abs(gxv - x1_) < 1e-6 or abs(gyv - y0_) < 1e-6 or abs(gyv - y1_) < 1e-6): continue
+                    n_ = _nkey.get((round(gxv, 3), round(gyv, 3), round(f_["z"], 3), ""))
+                    if n_ is None or n_ in _bn or n_ in _supp or n_ in _plw: continue
+                    for wid_, g_ in _SWLG:
+                        h_ = g_["t"] / 200.0; ax_ = g_["y1"] if g_["orient"] == "x" else g_["x1"]
+                        lo_, hi_ = (min(g_["x1"], g_["x2"]) - h_, max(g_["x1"], g_["x2"]) + h_) if g_["orient"] == "x" else (min(g_["y1"], g_["y2"]) - h_, max(g_["y1"], g_["y2"]) + h_)
+                        on_, al_ = (gyv, gxv) if g_["orient"] == "x" else (gxv, gyv)
+                        if abs(on_ - ax_) <= h_ + 0.15 and lo_ - 1e-6 <= al_ <= hi_ + 1e-6 and f_["z"] <= SW_ZT(g_) + 1e-6:
+                            _supp[n_] = [False, False, True, False, False, False]; _plw[n_] = wid_; break
+    cases = {"D": dict(nodal=_nodal["D"], elem=_eload["D"], plate=_plq["D"]), "L": dict(nodal=_nodal["L"], elem=_eload["L"], plate=_plq["L"])}
     _lat = []
     if with_lat and ROOF_UPC:                                  # wind uplift of the steel roof on the column tops (main structure, figure ข.1)
         nod = {}
@@ -2538,8 +3338,8 @@ def frame_model(colsec, with_lat=True):
             for c, v in R_["Vi"].items():
                 if c in _colseg and _colseg[c]: nod[_els[_colseg[c][-1]]["n2"]] = [v[d_] if d_ == "x" else 0.0, v[d_] if d_ == "y" else 0.0, 0, 0, 0, 0]
             cases[nm_ + d_] = dict(nodal=nod); _lat.append((nm_, d_))
-    _t0 = __import__("time").time(); RF3 = F3D.solve(_nodes, _els, _supp, cases, diaph=_dia or None); _t1 = __import__("time").time()
-    return dict(RF3=RF3, els=_els, colseg=_colseg, nodes=_nodes, lat=_lat, lineel=_lineel, supp=_supp, t0=_t0, t1=_t1, cases=cases, wallseg=_wallseg, dia=_dia, LZ=_LZ if (_dia or _flex) else [])
+    _t0 = __import__("time").time(); RF3 = F3D.solve(_nodes, _els, _supp, cases, diaph=_dia or None, plates=_plates or None); _t1 = __import__("time").time()
+    return dict(fem=_fem, femtrib=_FEMTRIB, plw=_plw, plates=_plates, RF3=RF3, els=_els, colseg=_colseg, nodes=_nodes, lat=_lat, lineel=_lineel, supp=_supp, t0=_t0, t1=_t1, cases=cases, wallseg=_wallseg, dia=_dia, LZ=_LZ if (_dia or _flex) else [])
 def roof_uplift_cols():
     """steel roof: net wind suction on the whole roof p = Iw·q·Ce·(|CpCg 2E/3E| + CpiCgi) (figure ข.1) × roof plan area shared by the columns
     in proportion to their roof dead load ; returns None for a flat / no roof (checked whether or not the lateral wind is on, as UPLIFT)"""
@@ -2580,7 +3380,19 @@ def frame_col_moments(colsec):
                 o[k]["x"] = max(o[k]["x"], abs(f[5]), abs(f[11])); o[k]["y"] = max(o[k]["y"], abs(f[4]), abs(f[10]))
                 if j == 0 and c not in PLANTED: o["base"]["x"] = max(o["base"]["x"], abs(f[5])); o["base"]["y"] = max(o["base"]["y"], abs(f[4]))
         out[c] = o
+        # col_min: storey-1 column end moments (KD·D + KL·L) → M1/M2 per axis (+ double curvature, − single) ; x: Mz (f5/f11), y: My (f4/f10)
+        z_lo = GEO["floor_top"]; z_hi = LEVZ[2] if (EXPL and 2 in LEVZ) else (GEO["floor_top"] + HC(c))
+        st1 = [ei for ei in segs if not els[ei]["ped"] and fm["nodes"][els[ei]["n1"]][2] >= z_lo - 1e-6 and fm["nodes"][els[ei]["n2"]][2] <= z_hi + 1e-6]
+        if st1:
+            fb_ = [sum(fac * R[case]["el"][st1[0]]["f"][i] for case, fac in combos[0].items()) for i in range(12)]
+            ft_ = [sum(fac * R[case]["el"][st1[-1]]["f"][i] for case, fac in combos[0].items()) for i in range(12)]
+            r_ = {}
+            for ax, (m0, m1) in (("x", (-fb_[5], ft_[11])), ("y", (fb_[4], -ft_[10]))):
+                a0, a1 = abs(m0), abs(m1); big, sml = max(a0, a1), min(a0, a1)
+                r_[ax] = 0.0 if big < 1e-6 else (sml / big if m0 * m1 < 0 else -sml / big)
+            CM3D[c] = r_
     return out
+CM3D = {}
 COL_MOM = "coef" if str(PAR.get("col_moment", "frame")) == "coef" else "frame"
 FRAME_COLM = {}; FTG_LATR = {}
 try: ROOF_UPC = roof_uplift_cols()
@@ -2590,11 +3402,38 @@ if COL_MOM == "frame":
         _ini = {}
         for c in COLS:
             if c in DEL_COLS: continue
-            ce_, pe_ = COLEDIT.get(c), PEDEDIT.get(c); s_ = dict(b=int(ce_["b"]), h=int(ce_["h"])) if ce_ else dict(COL0)
+            ce_, pe_ = COLEDIT.get(c), PEDEDIT.get(c); s_ = dict(b=int(ce_["b"]), h=int(ce_["h"])) if ce_ else (dict(DIMC[c][0]) if c in DIMC else dict(COL0))
             _ini[c] = dict(sec=s_, psec=dict(b=int(pe_["b"]), h=int(pe_["h"])) if pe_ else s_)
         FRAME_COLM = frame_col_moments(_ini)
     except Exception as _e:
         import traceback; traceback.print_exc(); FRAME_COLM = {}
+# col_min data per column (always built: the 3D page uses it when the setup switches col_min on) — twin of the page's slnKJ / colKJ
+def _jt_lines(c, top):
+    if top:
+        if EXPL: return [l for l in LINES if l["level"] == F and LEV(l) == 2]
+        return [l for l in LINES if l["level"] == (F if NSTORY > 1 else Rf)]
+    return [l for l in LINES if l["level"] == F and LEV(l) == 1]
+for c in COLS:
+    sb_ = {}; hb_ = {"x": 0.0, "y": 0.0}
+    for nm_, top_ in (("sbt", True), ("sbb", False)):
+        acc = {"x": 0.0, "y": 0.0}
+        for l in _jt_lines(c, top_):
+            ix = [j for j, t_ in enumerate(l["sups"]) if t_[0] == c]
+            if not ix or l["mat"] == ST: continue
+            j = ix[0]; I_ = l["b_"] * l["h_"] ** 3 / 12.0
+            for k_ in (j - 1, j + 1):
+                if 0 <= k_ < len(l["sups"]) and l["sups"][k_][0] != "FREE":
+                    Ls_ = abs(l["sups"][k_][1] - l["sups"][j][1])
+                    if Ls_ > 1e-6: acc[l["orient"]] += 0.35 * I_ / Ls_
+            if top_: hb_[l["orient"]] = max(hb_[l["orient"]], l["h_"])
+        sb_[nm_] = acc
+    lc_ = HC(c); r12_ = CM3D.get(c) or {"x": -1.0, "y": -1.0}
+    lc2_ = (STORY_H[1] if NSTORY > 1 and ((COLTOP(c) > 2) if EXPL else (c not in NO_UPPER)) else 0.0)
+    pe_ = PEDEDIT.get(c)
+    SLN[c] = dict(lc=round(lc_, 3), lc2=round(lc2_, 3), ph=(0.0 if c in PLANTED else round(ped_h, 3)), ps=[int(pe_["b"]), int(pe_["h"])] if pe_ else None,
+                  sbt={k_: round(v_, 8) for k_, v_ in sb_["sbt"].items()}, sbb={k_: round(v_, 8) for k_, v_ in sb_["sbb"].items()},
+                  lu={k_: round(max(lc_ - hb_[k_], 0.5 * lc_), 3) for k_ in ("x", "y")}, r12={k_: round(r12_[k_], 4) for k_ in ("x", "y")},
+                  cm={k_: round(max(0.4, 0.6 - 0.4 * r12_[k_]), 4) for k_ in ("x", "y")})
 _START, _prev, _LOG0 = dict(COLMIN3D), None, len(EDIT_LOG)       # D3: columns the 3D frame check found short start one size up (colmin3d.json)
 for _pass in range(4):                           # column sizes ↔ frame moments (stiffer column → more moment): iterate, sizes only grow
     COLUMNS = []; del EDIT_LOG[_LOG0:]
@@ -2614,9 +3453,11 @@ for _pass in range(4):                           # column sizes ↔ frame moment
         if pe:
             psec = dict(b=int(pe["b"]), h=int(pe["h"]), n=int(pe["n"]), db=int(pe["db"])); pbb, phh = max(psec["b"], psec["h"]), min(psec["b"], psec["h"])
             pcur = col_section_capacity(pbb, phh, psec["n"], psec["db"], tie=pe.get("td", 6) / 10.0)
-        cands = [dict(b=int(ce["b"]), h=int(ce["h"]), n=int(ce["n"]), db=int(ce["db"]))] if ce else COL_CANDS
-        for ci, sec in ((i_, cands[i_]) for i_ in range(0 if ce else max(_START.get(c, 0), COL_K0), len(cands))):
-            if not ce and min(sec["b"], sec["h"]) < HOOKW.get(c, 0) and ci < len(cands) - 1: continue     # beam hooks need a wider support
+        cands = [dict(b=int(ce["b"]), h=int(ce["h"]), n=int(ce["n"]), db=int(ce["db"]))] if ce else CANDS_OF(c)
+        _rot = (not ce) and c not in DIMC and max(MyC, MyP) > max(MxC, MxP)          # rectangular auto section: long side (b) along the larger moment
+        for ci, sec in ((i_, cands[i_]) for i_ in range(0 if ce else (_START.get(c, 0) if c in DIMC else max(_START.get(c, 0), COL_K0)), len(cands))):
+            if _rot and sec["b"] != sec["h"]: sec = dict(sec, b=sec["h"], h=sec["b"])
+            if not ce and not _hook_fits(c, sec) and ci < len(cands) - 1: continue     # beam hooks need a wider support
             sw_col = sec["b"] * sec["h"] / 1e4 * MAT["gamma_c"]
             hcol = 0.0 if c in NO_UPPER else HC(c)
             # storey-1 column: roof + NSUSP typical suspended floors (each = the ground-beam reactions) + its own weight over every storey
@@ -2625,11 +3466,11 @@ for _pass in range(4):                           # column sizes ↔ frame moment
             Pu_c = fu(colD, colL)
             Mx, My = MxC, MyC
             bb_, hh_ = max(sec["b"], sec["h"]), min(sec["b"], sec["h"])
-            cur = col_section_capacity(bb_, hh_, sec["n"], sec["db"], tie=ce.get("td", 6) / 10.0) if ce else CURVES[ci]     # uniaxial curve (report P-M figure)
+            cur = col_section_capacity(bb_, hh_, sec["n"], sec["db"], tie=ce.get("td", 6) / 10.0) if ce else (col_section_capacity(bb_, hh_, sec["n"], sec["db"]) if c in DIMC else CURVES[ci])     # uniaxial curve (report P-M figure)
             sw_ped = 0.0 if c in PLANTED else (psec["b"] * psec["h"] / 1e4 * MAT["gamma_c"] if pe else sw_col)
             pedD = colD + cl["floorD"] + sw_ped * ped_h; pedL = colL + cl["floorL"]
             Pu_p = fu(pedD, pedL)
-            # exact biaxial P-M (strain compatibility, radial ratio like MIDAS / ETABS) with slenderness per axis (x: depth b, y: depth h)
+            # exact biaxial P-M (strain compatibility, radial ratio as in FE programs) with slenderness per axis (x: depth b, y: depth h)
             td_c = int(ce.get("td", 6)) if ce else 6; td_p = int(pe.get("td", 6)) if pe else td_c; psec_ = psec if pe else sec
             Mpx, Mpy = MxP, MyP; Mcol, Mped = math.hypot(Mx, My), math.hypot(Mpx, Mpy)
             sc, capM, rc = col_check(sec, Pu_c, Mx, My, HC(c), COLK(c), td_c)
@@ -2660,6 +3501,7 @@ for _pass in range(4):                           # column sizes ↔ frame moment
                             ratio_c_grav=rc_g, ratio_p_grav=rp_g, seis=seisd, storeys=ST_ROWS,
                             upper=c not in NO_UPPER, planted=c in PLANTED, tie=(int(ce.get("td", 6)), float(ce.get("ts", 0.15))) if ce else (6, 0.15), edited=bool(ce)))
         COLUMNS[-1]["ptie"] = (int(pe.get("td", 6)), float(pe.get("ts", 0.15))) if pe else COLUMNS[-1]["tie"]
+        COLUMNS[-1]["tp_in"] = (ce or {}).get("tp", "auto"); COLUMNS[-1]["ptp_in"] = (pe or ce or {}).get("tp", "auto")
         if pe: EDIT_LOG.append("ตอม่อ %s: หน้าตัดแยกจากเสาชั้น 1 — %dx%d ซม. %d-DB%d ปลอก RB%d@%.3f ม." % (c, psec["b"], psec["h"], psec["n"], psec["db"], COLUMNS[-1]["ptie"][0], COLUMNS[-1]["ptie"][1]))
         if ce: EDIT_LOG.append("เสา %s: กำหนดหน้าตัดเอง %dx%d ซม. %d-DB%d ปลอก RB%d@%.3f ม." % (c, sec["b"], sec["h"], sec["n"], sec["db"], COLUMNS[-1]["tie"][0], COLUMNS[-1]["tie"][1]))
     if COL_MOM != "frame" or not FRAME_COLM: break
@@ -2673,16 +3515,20 @@ if not FTG_LATR and (SEISR.get("on") or WINDR.get("on") or ROOF_UPC):          #
     try: frame_col_moments({c_["id"]: c_ for c_ in COLUMNS})
     except Exception: import traceback; traceback.print_exc()
 EDIT_LOG.append("โมเมนต์เสา: %s" % ("จากโครงข้อแข็ง 3 มิติ (ตามความแข็งจริงของคาน-เสา, %d รอบ)" % (_pass + 1) if COL_MOM == "frame" and FRAME_COLM else "วิธีสัมประสิทธิ์ ACI (wL²/16 และผลต่างสองช่วง)"))
-skey = lambda c: (c["sec"]["b"] * c["sec"]["h"], c["sec"]["b"], c["sec"]["h"], c["sec"]["n"] * BAR_A[c["sec"]["db"]], c["sec"]["n"], c["sec"]["db"], c["tie"])
+for c in COLUMNS:                     # tie pattern: chosen on the page or automatic (ACI 25.7.2.3)
+    c["tp"] = tie_res(c.get("tp_in", "auto"), c["sec"], c["tie"][0]); c["ptp"] = tie_res(c.get("ptp_in", "auto"), c["psec"], c["ptie"][0])
+    c["tp_ok"] = tie_ok(c["tp"], c["sec"], c["tie"][0]); c["ptp_ok"] = tie_ok(c["ptp"], c["psec"], c["ptie"][0])
+    c["tie_clear"] = tie_clear(c["sec"], c["tie"][0]); c["tp_legs"] = tie_legs(c["tp"], c["sec"])
+skey = lambda c: (c["sec"]["b"] * c["sec"]["h"], c["sec"]["b"], c["sec"]["h"], c["sec"]["n"] * BAR_A[c["sec"]["db"]], c["sec"]["n"], c["sec"]["db"], c["tie"], c["tp"])
 ctypes = sorted(set(skey(c) for c in COLUMNS))
 CTYPE = {k: "C%d" % (i + 1) for i, k in enumerate(ctypes)}
 for c in COLUMNS:
     c["type"] = CTYPE[skey(c)]
-    c["tie_str"] = "RB%d@%.2f" % c["tie"]
+    c["tie_str"] = tie_txt(c["tie"][0], c["tie"][1], c["tp"])
 _PLN = {c["id"]: [c["sec"]["b"], c["sec"]["h"]] for c in COLUMNS if c["planted"]}
 if any(tuple(v) != tuple(PLANT_SEC.get(k, ())) for k, v in _PLN.items()):
     json.dump(_PLN, open(P_DIR + "/planted.json", "w")); print("RERUN planted column self-weight on the ground beam")
-_pk = lambda c: (c["psec"]["b"], c["psec"]["h"], c["psec"]["n"], c["psec"]["db"], c["ptie"])
+_pk = lambda c: (c["psec"]["b"], c["psec"]["h"], c["psec"]["n"], c["psec"]["db"], c["ptie"], c["ptp"])
 _ptypes = sorted(set(_pk(c) for c in COLUMNS if c["ped_edited"]))
 # columns / pedestals set on the 3D page that fail: a section that passes is SUGGESTED (report, model check) — the user's input is not changed
 def _col_suggest(c, ped):
@@ -2711,7 +3557,7 @@ for c in COLUMNS:
                 EDIT_LOG.append("%s %s ที่กำหนดเองไม่ผ่าน (อัตราส่วน %.2f) — แนะนำ %dx%d ซม. %d-DB%d (อัตราส่วน %.2f) ; ไม่ได้เปลี่ยนค่าที่กำหนด" % (
                     "ตอม่อ" if ped else "เสา", c["id"], c[rk], sg["b"], sg["h"], sg["n"], sg["db"], sg["r"]))
 for c in COLUMNS:                                  # pedestal type: same as the column unless edited separately (P1, P2 …)
-    c["ptype"] = "P%d" % (_ptypes.index(_pk(c)) + 1) if c["ped_edited"] else c["type"]; c["ptie_str"] = "RB%d@%.2f" % c["ptie"]
+    c["ptype"] = "P%d" % (_ptypes.index(_pk(c)) + 1) if c["ped_edited"] else c["type"]; c["ptie_str"] = tie_txt(c["ptie"][0], c["ptie"][1], c["ptp"])
 COL_TYPES = {}
 for c in COLUMNS: COL_TYPES[c["type"]] = c["sec"]
 # ---------------------------------------------------------------- BEAM DETAILING (needs the column sizes): hooks at discontinuous ends, layer-2 cut-off, crack spacing, laps
@@ -2728,7 +3574,14 @@ for s_ in BEAM_SPANS:
     xip_ = [_xip(range(i1_, i2_ + 1), s_["x1"]) if mn_[i1_] < -1e-6 else 0.0, _xip(range(i2_, i1_ - 1, -1), s_["x2"]) if mn_[i2_] < -1e-6 else 0.0]
     ends_ = []
     for j_, (sid_, kk_, M_) in enumerate(((s_["sup1"], k_, s_["Mneg1"]), (s_["sup2"], k_ + 1, s_["Mneg2"]))):
-        disc_ = (kk_ == 0 or kk_ == nsp_) and kk_ not in _free; w_ = _sup_w(sid_, l_["orient"], s_["level"])
+        disc_ = (kk_ == 0 or kk_ == nsp_) and kk_ not in _free; w_ = _sup_w(sid_, l_["orient"], s_["level"], LEV(l_), l_["fixed"])
+        if disc_ and (w_ is not None or str(sid_).startswith("WS:")) and s_["level"] == F and LEV(l_) <= 1: w_ = _wall_anchor(l_, kk_, nsp_, w_)      # an end on the wall itself: the wall is the support (hook across / along it)
+        _se = "a" if (j_ == 0 and kk_ == 0) else ("b" if (j_ == 1 and kk_ == nsp_) else None)
+        _sl = (STUB.get(s_["line"]) or {}).get(_se, 0.0) if (_se and sid_ in COLS and w_) else 0.0
+        if _sl:                                          # col_min stub past the column: the hook has the column plus the stub
+            STUB_INFO.append(dict(line=s_["line"], span=s_["span_no"], end=_se, col=sid_, L=_sl, w=w_, b=s_["b"] / 100.0, h=s_["h"] / 100.0, level=s_["level"], lev=LEV(l_),
+                                  orient=l_["orient"], fixed=l_["fixed"], pos=l_["sups"][0 if _se == "a" else -1][1]))
+            w_ = w_ + _sl * 100.0
         ends_.append(dict(disc=bool(disc_ and w_ is not None), w=w_ or 0.0, Mneg=M_, Mpos=s_["Mpos"], kM=(14.0 / 24.0 if sid_ in LN else 14.0 / 16.0)))
     s_["det"] = beam_det(s_["b"], s_["h"], MAT["cover"], s_.get("sd", 6), s_["top"], s_["bot"], s_.get("top2", (0, 12)), s_["L"], s_["d"], ends_, xip_, s_.get("cut", 4))
     s_["_ends"], s_["_xip"] = ends_, xip_
@@ -2755,17 +3608,45 @@ for g_, sp_ in GROUPS.items():
             if GROUP_INFO.get(g_) and tuple(GROUP_INFO[g_]["top"]) == old_: GROUP_INFO[g_]["top"] = (n_, d_)
             break
 # hooked top bars still not fitting a column / pedestal support → that column (and its pedestal) starts at the width the hook needs (next pass)
-_hw = {}
+_hw = {}; _stn = {k_: dict(v_) for k_, v_ in STUB.items()}
+def _stub_free(l, end, L):
+    """room for a stub of L (m) past the end of line l: no other beam of the same level on that axis there, no column inside it"""
+    p0 = l["a"] if end == "a" else l["b"]; lo, hi = (p0 - L, p0) if end == "a" else (p0, p0 + L)
+    for o in LINES:
+        if o is l or o["level"] != l["level"] or LEV(o) != LEV(l) or o["orient"] != l["orient"] or abs(o["fixed"] - l["fixed"]) > 1e-6: continue
+        if min(hi, o["b"]) - max(lo, o["a"]) > -0.05: return False
+    for c_ in COLS:
+        x_, y_ = cxy(c_); a_, f_ = (x_, y_) if l["orient"] == "x" else (y_, x_)
+        if abs(f_ - l["fixed"]) < 0.05 and lo + 0.05 < a_ < hi - 0.05: return False
+    return True
 for s_ in BEAM_SPANS:
     d_ = s_.get("det")
     if not d_ or s_.get("mod"): continue
+    l_ = LN[s_["line"]]
     for j_, E_ in enumerate(d_.get("ends") or []):
         if not E_ or E_["ok"]: continue
         sid_ = s_["sup1"] if j_ == 0 else s_["sup2"]
-        if sid_ in COLS and sid_ not in COLEDIT: _hw[sid_] = max(_hw.get(sid_, 0), int(math.ceil((E_["need"] + 4.0) / 5.0 - 1e-9) * 5))
-_hw = {k_: max(v_, HOOKW.get(k_, 0)) for k_, v_ in _hw.items()}; _hw.update({k_: v_ for k_, v_ in HOOKW.items() if k_ not in _hw})
+        if sid_ not in COLS: continue
+        if COLMIN:                                       # 1st choice: a beam stub past the column carries the hook (only at the line ends)
+            end_ = "a" if (j_ == 0 and s_["span_no"] == 1) else ("b" if (j_ == 1 and s_["span_no"] == len(l_["sups"]) - 1) else None)
+            if end_:
+                L_ = max(0.20, math.ceil((E_["need"] - E_["av"]) / 5.0 - 1e-9) * 0.05 + (STUB.get(l_["id"]) or {}).get(end_, 0.0))
+                if L_ <= 0.60 + 1e-9 and _stub_free(l_, end_, L_):
+                    _stn.setdefault(l_["id"], {})[end_] = round(max(L_, (_stn.get(l_["id"]) or {}).get(end_, 0.0)), 2); continue
+            if sid_ in COLEDIT: continue
+            w_ = int(math.ceil((E_["need"] + 4.0) / 5.0 - 1e-9) * 5); o_ = _hw.setdefault(sid_, {}); o_[l_["orient"]] = max(o_.get(l_["orient"], 0), w_)
+            continue
+        if sid_ not in COLEDIT: _hw[sid_] = max(_hw.get(sid_, 0), int(math.ceil((E_["need"] + 4.0) / 5.0 - 1e-9) * 5))
+def _hwmax(a_, b_):
+    if isinstance(a_, dict) or isinstance(b_, dict):
+        a_ = a_ if isinstance(a_, dict) else ({"x": a_, "y": a_} if a_ else {}); b_ = b_ if isinstance(b_, dict) else ({"x": b_, "y": b_} if b_ else {})
+        return {k_: max(a_.get(k_, 0), b_.get(k_, 0)) for k_ in set(a_) | set(b_)}
+    return max(a_, b_)
+_hw = {k_: _hwmax(v_, HOOKW.get(k_, 0)) for k_, v_ in _hw.items()}; _hw.update({k_: v_ for k_, v_ in HOOKW.items() if k_ not in _hw})
 if _hw != HOOKW:
     json.dump(dict(sig=FB_SIG, data=_hw), open(_HWF, "w")); print("RERUN columns widened for hooked beam bars:", {k_: v_ for k_, v_ in _hw.items() if HOOKW.get(k_) != v_})
+if COLMIN and _stn != STUB:
+    json.dump(dict(sig=FB_SIG, data=_stn), open(_STF, "w")); print("RERUN beam stubs past exterior columns for the hooked top bars:", {k_: v_ for k_, v_ in _stn.items() if STUB.get(k_) != v_})
 for g_, o_, n_, ids_ in HOOK_FIX:
     EDIT_LOG.append("คาน %s: เหล็กบน %d-DB%d → %d-DB%d ให้ระยะฝังปลายงอ ldh ลงในที่รองรับได้ (%s)" % (g_, o_[0], o_[1], n_[0], n_[1], ", ".join(ids_)))
 # lintels over lift-door / wall openings (both ends on wall supports): coupling beams — special walls: ACI 318-19 18.10.7 (diagonal bars when
@@ -3359,13 +4240,17 @@ def slab_design():
     panels = []
     for z in SLABS:
         if z["kind"] != "twoway" and z["id"] not in UPPER_GS: continue          # + slabs on grade, suspended on floors 2..N
+        if z.get("pool"): continue                                              # pool base: designed by pool.py
         k_ = slab_coefs(z, SLABS); S, Lg, m = k_["S"], k_["Lg"], k_["m"]
         sv = slab_serv(S, Lg, t, k_["kind"], [k_["edges"][e_] for e_ in k_["sh"]], k_["Cp"], k_["Cs"], fys, sp_, 9, S1s["t"] * 2400 + LOAD["SDL"], LOAD["LL"], MAT["cover_slab"])
         tmin = sv["hmin"]
         q = wu_s1 * S * S; Mps, Mns, Mpl, Mnl = k_["Cp"] * q, max(k_["Cs"]) * q, k_["Cpl"] * q, max(k_["Cl"]) * q
+        _sf = SLAB_FEM.get(z["id"]) if FEM_ON else None
+        if _sf: Mps, Mns, Mpl, Mnl = (max(0.0, float(_sf[k2_])) for k2_ in ("Mps", "Mns", "Mpl", "Mnl"))          # plate FEM (Wood–Armer)
         panels.append(dict(id=z["id"], room=z["room"], Sx=z["x"][1] - z["x"][0], Sy=z["y"][1] - z["y"][0], S=S, Lg=Lg, m=m, kind=k_["kind"], case=k_["case"], edges=k_["edges"],
                            Cp=k_["Cp"], Cn=max(k_["Cs"]), Cpl=k_["Cpl"], Cnl=max(k_["Cl"]), Cs=k_["Cs"], Cl=k_["Cl"],
-                           Mps=Mps, Mns=Mns, Mpl=Mpl, Mnl=Mnl, tmin=tmin, serv=sv, ok=max(Mps, Mns, Mpl, Mnl) <= phiMn_prov and sv["ok"]))
+                           Mps=Mps, Mns=Mns, Mpl=Mpl, Mnl=Mnl, tmin=tmin, serv=sv, ok=max(Mps, Mns, Mpl, Mnl) <= phiMn_prov and sv["ok"], fem=bool(_sf),
+                           **({"fem_w": _sf.get("w"), "fem_edges": _sf.get("edges")} if _sf else {})))
     out["S1"] = None                                   # no cast-in-place two-way slab in the model (e.g. option 2 import before the wet rooms are marked)
     if panels:
       g = max(panels, key=lambda p: max(p["Mps"], p["Mns"]))
@@ -3607,11 +4492,12 @@ STEEL["ridge"]["note"] = "ตัวหลัก A-D: ช่วง %.2f ม. ก�
 SEC_PLATE = Sec(STEEL_EDIT["plate"]) if STEEL_EDIT.get("plate") else (5.0, 10.0, 0.32)
 _pst = (ROOF_AUTO_RES or {}).get("stats") or {}
 _Lp = max(_pst.get("plate_span", 0.0), 0.5); _Mp = _pst.get("plate_M_max", 0.0); _wp = 8 * _Mp / _Lp ** 2
-for sec in ([SEC_PLATE] if isinstance(SEC_PLATE, Sec) else [SEC_PLATE, (10.0, 10.0, 0.32), (7.5, 12.5, 0.32), (10.0, 15.0, 0.32), (10.0, 15.0, 0.45)]):
+for sec in ([SEC_PLATE] if isinstance(SEC_PLATE, Sec) else [SEC_PLATE, (10.0, 10.0, 0.32), (7.5, 12.5, 0.32), (10.0, 15.0, 0.32), (10.0, 15.0, 0.45), (10.0, 20.0, 0.45)]):
     cp_ = flex_member("plate", "คานรับจันทัน (อเส) บนเสาดั้ง", sec, _Lp, _wp + sprops(sec)["w"], slope=False, wu_h=KROOF * _wp + SKD * sprops(sec)["w"])
     if cp_["ok"]: break
 SEC_PLATE = sec
 STEEL["plate"]["note"] = ("%d แนว ; ช่วงระหว่างเสาดั้งวิกฤต %.2f ม. (เสาดั้งทุก ≤ 2.00 ม. และที่ตำแหน่งเสา) โมเมนต์จากแรงปลายจันทัน %.0f กก.-ม. → น้ำหนักแผ่เทียบเท่า %.0f กก./ม." % (_pst.get("n_plate", 0), _Lp, _Mp, _wp)) if _pst.get("n_plate") else "ไม่มี — จันทันทุกตัววางบนคานหลังคา/อกไก่โดยตรง"
+if _pst.get("n_tie") or _pst.get("n_ev"): STEEL["plate"]["note"] += " ; หน้าตัดเดียวกันใช้กับคานเหล็กรับเสาดั้ง %d ตัว และคานเหล็กขอบหลังคา %d ตัว (ใช้โมเมนต์วิกฤตรวมกัน %.0f กก.-ม.)" % (_pst.get("n_tie", 0), _pst.get("n_ev", 0), _Mp)
 cs = SEC_POST; pc_ = sprops(cs)
 Pcs = max([SKD * PD + SKL * PL for (lid, pos, PD, PL, src, d) in ROOF_PTS if src == "CS"] + [1.0])
 Lcs = max(ROOF_AUTO_RES["stats"]["post_L_max"], 0.3) if ROOF_AUTO else RUN1 * TAN + 0.20
@@ -3975,6 +4861,45 @@ try:
     _nkey_get = lambda c_, z_: _cnk.get((c_, round(float(z_), 3)))
     _cols = [c for c in COLS if c not in DEL_COLS]
     combos = [("%gD + %gL" % (KD, KL), {"D": KD, "L": KL})] + ([("%gD" % D14, {"D": D14})] if D14 else [])
+    # ---- FEM slabs: Wood–Armer design moments per panel (KD·D + KL·L) ; −M = mean over the middle half of each edge (nodal values), +M = largest at the element centres
+    _sfn = {}
+    for f_ in (_FM.get("fem") or []):
+        P_ = _FM["plates"]; (x0_, x1_), (y0_, y1_) = f_["x"], f_["y"]; Sx_, Sy_ = x1_ - x0_, y1_ - y0_
+        mp_x = mp_y = 0.0; ex_, ey_ = {"x0": [], "x1": [], "y0": [], "y1": []}, None; wmax_ = 0.0; _dg = []
+        for pi_ in range(f_["p0"], f_["p1"]):
+            pl_ = P_[pi_]; m_ = KD * RF3["D"]["pl"][pi_] + KL * RF3["L"]["pl"][pi_]; sv_ = RF3["D"]["pl"][pi_] + RF3["L"]["pl"][pi_]
+            xs_ = (_nodes[pl_["n"][0]][0], _nodes[pl_["n"][1]][0], _nodes[pl_["n"][2]][0], _nodes[pl_["n"][3]][0], (_nodes[pl_["n"][0]][0] + _nodes[pl_["n"][1]][0]) / 2)
+            ys_ = (_nodes[pl_["n"][0]][1], _nodes[pl_["n"][1]][1], _nodes[pl_["n"][2]][1], _nodes[pl_["n"][3]][1], (_nodes[pl_["n"][0]][1] + _nodes[pl_["n"][3]][1]) / 2)
+            for k_ in range(5):
+                mx_, my_, mxy_ = (float(v_) for v_ in m_[k_]); xq, yq = xs_[k_], ys_[k_]
+                onx = abs(xq - x0_) < 1e-4 or abs(xq - x1_) < 1e-4; ony = abs(yq - y0_) < 1e-4 or abs(yq - y1_) < 1e-4
+                if k_ == 4 and not onx and not ony: mp_x = max(mp_x, mx_ + abs(mxy_)); mp_y = max(mp_y, my_ + abs(mxy_)); _dg.append((mx_, my_, mxy_, xq, yq))
+                if onx and not ony and abs(yq - (y0_ + y1_) / 2) <= Sy_ / 4 + 1e-6: ex_["x0" if abs(xq - x0_) < 1e-4 else "x1"].append(mx_ - abs(mxy_))
+                if ony and not onx and abs(xq - (x0_ + x1_) / 2) <= Sx_ / 4 + 1e-6: ex_["y0" if abs(yq - y0_) < 1e-4 else "y1"].append(my_ - abs(mxy_))
+            for n_ in pl_["n"]: wmax_ = max(wmax_, -float(RF3["D"]["U"][6 * n_ + 2] + RF3["L"]["U"][6 * n_ + 2]))
+        me_ = {k_: (sum(v_) / len(v_) if v_ else 0.0) for k_, v_ in ex_.items()}
+        mn_x = -min(0.0, me_["x0"], me_["x1"]); mn_y = -min(0.0, me_["y0"], me_["y1"])
+        if Sx_ <= Sy_: o_ = dict(Mps=mp_x, Mns=mn_x, Mpl=mp_y, Mnl=mn_y)
+        else: o_ = dict(Mps=mp_y, Mns=mn_y, Mpl=mp_x, Mnl=mn_x)
+        o_.update(edges={k_: round(-v_, 1) for k_, v_ in me_.items()}, w=round(wmax_ * 1000, 2), n=f_["p1"] - f_["p0"])
+        o_["raw"] = dict(mx=round(max(d_[0] for d_ in _dg), 1), my=round(max(d_[1] for d_ in _dg), 1), mxy=round(max(abs(d_[2]) for d_ in _dg), 1),
+                         at=[round(v_, 2) for v_ in max(_dg, key=lambda d_: d_[1])[3:]]) if _dg else {}
+        o_ = {k_: (round(v_, 1) if isinstance(v_, float) else v_) for k_, v_ in o_.items()}; o_["stk"] = f_.get("stk", 1)
+        p_ = _sfn.get(f_["id"])            # typical floors: the panel's envelope over the storeys (each moment / edge / deflection its largest)
+        if p_:
+            for q_ in ("Mps", "Mns", "Mpl", "Mnl", "w"): p_[q_] = max(p_[q_], o_[q_])
+            p_["edges"] = {k_: max(p_["edges"][k_], o_["edges"][k_]) for k_ in p_["edges"]}; p_["nst"] = p_.get("nst", 1) + 1
+        else: _sfn[f_["id"]] = o_
+    if FEM_ON:
+        _swf = {}
+        for n_, wid_ in (_FM.get("plw") or {}).items():
+            v_ = _swf.setdefault(wid_, [0.0, 0.0]); v_[0] += float(RF3["D"]["R"].get(n_, [0.0] * 6)[2]); v_[1] += float(RF3["L"]["R"].get(n_, [0.0] * 6)[2])
+        _swf = {k_: [round(v_[0], 1), round(v_[1], 1)] for k_, v_ in _swf.items()}
+        if set(_swf) != set(SW_FEM) or any(abs(_swf[k_][q_] - float(SW_FEM[k_][q_])) > 0.02 * max(abs(_swf[k_][q_]), 100.0) for k_ in _swf for q_ in (0, 1)):
+            json.dump(dict(sig=FB_SIG, data=_swf), open(_SWFF, "w"), ensure_ascii=False); print("RERUN FEM slab loads on the walls into the wall design %s" % _swf)
+        _ch_ = set(_sfn) != set(SLAB_FEM) or any(abs(_sfn[k_][q_] - SLAB_FEM[k_].get(q_, 0.0)) > 0.02 * max(_sfn[k_][q_], 20.0) for k_ in _sfn for q_ in ("Mps", "Mns", "Mpl", "Mnl"))
+        if _ch_:
+            json.dump(dict(sig=FB_SIG, data=_sfn), open(_SFF, "w"), ensure_ascii=False); print("RERUN FEM slab moments into the slab design (%d panels)" % len(_sfn))
     for nm_, d_ in _lat:
         for aD, aL, aE, cn in CODE[nm_ + "_combos"]:
             for sg in (1, -1):
@@ -3988,7 +4913,7 @@ try:
     for bs, stk in [(bs, k_) for bs in BEAM_SPANS for k_ in ([None] + (list(range(2, NSTORY + 1)) if (LN[bs["line"]]["level"] == F and not EXPL) else []))]:
         eis = [ei for ei in _lineel.get(bs["line"] if stk is None else (bs["line"], stk), []) if _els[ei]["p0"] >= bs["x1"] - 1e-6 and _els[ei]["p1"] <= bs["x2"] + 1e-6]
         if not eis: continue
-        if NSTORY > 1 and LN[bs["line"]]["mat"] != ST:          # envelope for the design: span +M, end −M at both supports, end shear
+        if LN[bs["line"]]["mat"] != ST:          # envelope for the design (every building: 1-storey too): span +M, end −M at both supports, end shear
             eis_s = sorted(eis, key=lambda e_: _els[e_]["p0"])
             m3 = [max(max(_comb(ei, k, cf) for k in ("M0", "Mm", "M1")) for ei in eis for _n, cf in combos),
                   min(min(_comb(eis_s[0], "M0", cf) for _n, cf in combos), 0.0), min(min(_comb(eis_s[-1], "M1", cf) for _n, cf in combos), 0.0),
@@ -4049,7 +4974,7 @@ try:
                             round(max(abs(float(RF3[k_]["el"][e2_]["V0"])) for e2_ in es_) * fe_, 1)])
             if rw_: bl_[key_] = rw_
         LATF[k_] = dict(cols=cl_, beams=bl_)
-    # ---- 3D frame results for the 3D page "ผลการวิเคราะห์" (MIDAS-style Results): every load case, raw signs ; combinations rebuilt in the page
+    # ---- 3D frame results for the 3D page "ผลการวิเคราะห์" (Results): every load case, raw signs ; combinations rebuilt in the page
     _cn = [k_ for k_ in RF3 if not (k_.startswith("Et") and k_.endswith("0"))]; _rd = lambda v: round(float(v), 1)
     _fc = {}
     for c in _cols:
@@ -4219,7 +5144,7 @@ try:
         for b_ in FC:
             if b_["ok"] or b_["col"] in COLEDIT or b_["col"] not in _CS: continue
             ci_ = int(_CS[b_["col"]].get("cand", 0)) + 1
-            if ci_ < len(COL_CANDS) and cm_.get(b_["col"], 0) < ci_: cm_[b_["col"]] = ci_
+            if ci_ < len(CANDS_OF(b_["col"])) and cm_.get(b_["col"], 0) < ci_: cm_[b_["col"]] = ci_
         if cm_ != COLMIN3D:
             json.dump(dict(sig=FB_SIG, data=cm_), open(_CM3F, "w")); print("RERUN columns up-sized by the 3D frame check:", {k_: v_ for k_, v_ in cm_.items() if COLMIN3D.get(k_) != v_})
     _du = max(abs(RF3["D"]["U"][2::6]).max(), 0.0)
@@ -4252,11 +5177,15 @@ try:
         f_["T_th"] = (b_.get("TD") or {}).get("phiTth", 0.0) if b_ else 0.0; f_["T_des"] = b_.get("Tu", 0.0) if b_ else 0.0
     if set(_t3n) != set(TOR3D) or any(abs(_t3n[k_] - float(TOR3D[k_])) > 0.02 * max(_t3n[k_], 1.0) for k_ in _t3n):
         json.dump(_t3n, open(_T3F, "w")); print("RERUN 3D torsion into the beam design:", _t3n)
-    if NSTORY > 1:
+    if True:
         _m3r = {k_: [round(v_, 1) for v_ in vv] for k_, vv in _m3n.items()}
         if set(_m3r) != set(MOM3D) or any(max(abs(a_ - b_) for a_, b_ in zip(_m3r[k_], MOM3D[k_])) > 0.02 * max(max(abs(v_) for v_ in _m3r[k_]), 50.0) for k_ in _m3r):
-            json.dump(dict(sig=FB_SIG, data=_m3r), open(_M3F, "w"), ensure_ascii=False); print("RERUN multi-storey frame moments into the beam design (%d spans)" % len(_m3r))
-    FRAME3D = dict(on=True, nn=len(_nodes), ne=len(_els), t=_t1 - _t0, combos=[c_[0] for c_ in combos], beams=FB, cols=FC, tor3d=_t3n, omega=FOM, mom3d=MOM3D,
+            json.dump(dict(sig=FB_SIG, data=_m3r), open(_M3F, "w"), ensure_ascii=False); print("RERUN 3D frame beam moments into the beam design (%d spans)" % len(_m3r))
+    print("FRAME3D ΣRz D=%.1f L=%.1f kg (%s, plates %d)" % (sum(v_[2] for v_ in RF3["D"]["R"].values()), sum(v_[2] for v_ in RF3["L"]["R"].values()), ANALYSIS, len(_FM.get("plates") or [])))
+    if _FM.get("fem"):                  # plates carry q·A of each panel ; the tributary method misses the share of a slab edge with no beam under it
+        _qa = {k_: sum((f_["x"][1] - f_["x"][0]) * (f_["y"][1] - f_["y"][0]) * f_["q" + k_] for f_ in _FM["fem"]) for k_ in ("D", "L")}
+        print("FEM plates q·A − tributary: D=%.1f L=%.1f kg" % (_qa["D"] - _FM["femtrib"]["D"], _qa["L"] - _FM["femtrib"]["L"]))
+    FRAME3D = dict(on=True, nn=len(_nodes), ne=len(_els), t=_t1 - _t0, analysis=("fem" if FEM_ON else "frame"), plates=len(_FM.get("plates") or []), combos=[c_[0] for c_ in combos], beams=FB, cols=FC, tor3d=_t3n, omega=FOM, mom3d=MOM3D,
                    ok=all(b_["ok"] for b_ in FB) and all(c_["ok"] for c_ in FC) and all(o_["ok"] for o_ in FOM), dz_D=_du, lateral=[n_ + d_ for n_, d_ in _lat])
     EDIT_LOG.append("โครงข้อแข็ง 3 มิติ (ตรวจสอบ): %d จุดต่อ %d ชิ้นส่วน ; คาน %d ช่วง (ไม่ผ่าน %d), เสา/ตอม่อ %d (ไม่ผ่าน %d)" % (
         len(_nodes), len(_els), len(FB), sum(1 for b_ in FB if not b_["ok"]), len(FC), sum(1 for c_ in FC if not c_["ok"])))
@@ -4277,9 +5206,9 @@ def imf_beam(s):
     AsT, dT, _ = face_d(s["h"], s["top"], s["top2"], ds=sd); AsB, dB, _ = face_d(s["h"], s["bot"], s["bot2"], ds=sd)
     AsT1, dT1, _ = face_d(s["h"], s["top"], None, False, ds=sd); AsB1, dB1, _ = face_d(s["h"], s["bot"], None, False, ds=sd)
     d = min(dB, dT); req = min(d / 4.0, 8 * dbmin, 24 * sd, 30.0)
-    s_mid = s["stir"]["s"]; MnT, MnB1, MnT1 = _mn(AsT, s["b"], dT), _mn(AsB1, s["b"], dB1), _mn(AsT1, s["b"], dT1)
+    s_mid = s["stir"].get("s2") or s["stir"]["s"]; MnT, MnB1, MnT1 = _mn(AsT, s["b"], dT), _mn(AsB1, s["b"], dB1), _mn(AsT1, s["b"], dT1)
     Ln = max(s["L"] - 0.20, 0.5); gfac = max(max(aD / KD, (aL / KL) if KL else 0.0) for aD, aL, aE, nm in CODES[STD]["E_combos"])
-    Ve = (MnT + MnB1) / Ln + gfac * s["Vu"]; Av = 2 * BAR_A[s["sd"]]; Vc = 0.53 * math.sqrt(fc) * s["b"] * d
+    Ve = (MnT + MnB1) / Ln + gfac * s["Vu"]; Av = s.get("nl", 2) * BAR_A[s["sd"]]; Vc = 0.53 * math.sqrt(fc) * s["b"] * d
     s_end, sv, need = _sv(Ve, Vc, Av, d, req); phVn = PHI_V * (Vc + Av * fys * d / s_end)
     ck = [("s_end", s_end <= req + 1e-6 and Ve <= phVn + 1e-6 and need <= 2.1 * math.sqrt(fc) * s["b"] * d + 1e-6,
            "ปลอกช่วงปลายคาน 2h = %.0f ซม. @%.1f ซม. (≤ min(d/4, 8db, 24ds, 30) = %.1f ; รับ Ve = (Mn− + Mn+)/Ln + wuLn/2 = %s ≤ φVn %s กก.) ปลอกแรก ≤ 5 ซม. (5.2.7.2.1, 5.2.7.3.2)" % (
@@ -4292,8 +5221,7 @@ def imf_beam(s):
 def col_mn(b, h, n, db, Pu, td=6):
     """nominal moment strength Mn (φ = 1, kg-m) of a column at axial load Pu (kg) — layers as col_section_capacity ; bisection on the neutral axis (twin colMnJ)"""
     As_t = n * BAR_A[db]; dp = 2.5 + td / 10.0 + db / 20.0
-    lay = [(dp, As_t / 2), (h - dp, As_t / 2)] if n < 8 else ([(dp, As_t * 3 / 8), (h / 2, As_t * 2 / 8), (h - dp, As_t * 3 / 8)] if n < 12 else
-          [(dp, As_t * 4 / 12), (dp + (h - 2 * dp) / 3, As_t * 2 / 12), (dp + 2 * (h - 2 * dp) / 3, As_t * 2 / 12), (h - dp, As_t * 4 / 12)])
+    lay = col_layers(b, h, n, db, td / 10.0, 2.5)
     def PM(c):
         a = min(b1 * c, h); Cc = 0.85 * fc * a * b; P = Cc; M = Cc * (h / 2 - a / 2)
         for y, A in lay:
@@ -4306,14 +5234,14 @@ def col_mn(b, h, n, db, Pu, td=6):
         if PM(mid)[0] < Pu: lo = mid
         else: hi = mid
     return max(PM((lo + hi) / 2)[1], 0.0) / 100.0
-def imf_col(sec_, td, ts_cm, Hc, capU, Pu, ped=False, imf=True, V2E=None):
+def imf_col(sec_, td, ts_cm, Hc, capU, Pu, ped=False, imf=True, V2E=None, tp="S"):
     b, h, n, db = sec_["b"], sec_["h"], sec_["n"], sec_["db"]; dt = td / 10.0
     req = min(8 * db / 10.0, 24 * dt, min(b, h) / 2.0, 30.0) if imf else ts_cm
     l0 = max(Hc * 100 / 6.0, max(b, h), 50.0)
     rho = n * BAR_A[db] / (b * h) * 100; Mn = col_mn(max(b, h), min(b, h), n, db, Pu, td); Vcap = 2 * Mn / max(Hc, 0.3)
     Ve = min(Vcap, V2E) if V2E is not None else Vcap;         # 5.2.7.2: ไม่น้อยกว่า 5.2.7.2.1 (จากกำลังโมเมนต์) หรือ 5.2.7.2.2 (แรงแผ่นดินไหว × 2) ข้อใดข้อหนึ่ง → ใช้ค่าที่น้อยกว่า
     dd = 0.8 * max(b, h); bw = min(b, h)
-    Vc = 0.53 * math.sqrt(fc) * bw * dd; Av = 2 * BAR_A[td]
+    Vc = 0.53 * math.sqrt(fc) * bw * dd; Av = tie_legs(tp, sec_) * BAR_A[td]
     s0, sv, need = _sv(Ve, Vc, Av, dd, req); phVn = PHI_V * (Vc + Av * fys * dd / s0)
     vok = Ve <= phVn + 1e-6 and need <= 2.1 * math.sqrt(fc) * bw * dd + 1e-6
     zone = ("ช่วง l0 = %.0f ซม. จากผิวข้อต่อ" % l0) if (imf and not (ped and l0 >= Hc * 100 / 2.0)) else "ตลอดความสูง"
@@ -4332,10 +5260,10 @@ if SEISR.get("on") and SEISR["sdc"]["cat"] != "ก":
         v_ = SEISR["Vi"].get(c_["id"]); vi = max(v_["x"], v_["y"]) if v_ else 0.0
         return max((aD / KD) * 2 * Mg / max(H_, 0.3) + 2 * aE * vi for aD, aL, aE, nm in CODE["E_combos"])
     for c_ in COLUMNS:
-        if _imf and c_["upper"]: c_["imf"] = imf_col(c_["sec"], c_["tie"][0], c_["tie"][1] * 100, HC(c_["id"]), c_["capU_c"], c_["Pu_c"], V2E=_v2e(c_, max(c_["Mx"], c_["My"]), HC(c_["id"]))); SEIS_DET["cols"][c_["id"]] = c_["imf"]
+        if _imf and c_["upper"]: c_["imf"] = imf_col(c_["sec"], c_["tie"][0], c_["tie"][1] * 100, HC(c_["id"]), c_["capU_c"], c_["Pu_c"], V2E=_v2e(c_, max(c_["Mx"], c_["My"]), HC(c_["id"])), tp=c_["tp"]); SEIS_DET["cols"][c_["id"]] = c_["imf"]
         _ps = c_["psec"]
         if not c_["planted"] and (_imf or ped_h * 100 / max(_ps["b"], _ps["h"]) <= 5.0):      # pedestal = short column (5.2.6 ข) or IMF column
-            c_["imf_p"] = imf_col(_ps, c_["ptie"][0], c_["ptie"][1] * 100, ped_h, c_["capU_p"], c_["Pu_p"], ped=True, imf=_imf, V2E=_v2e(c_, max(c_["Mpx"], c_["Mpy"]), ped_h))
+            c_["imf_p"] = imf_col(_ps, c_["ptie"][0], c_["ptie"][1] * 100, ped_h, c_["capU_p"], c_["Pu_p"], ped=True, imf=_imf, V2E=_v2e(c_, max(c_["Mpx"], c_["Mpy"]), ped_h), tp=c_["ptp"])
             SEIS_DET["peds"][c_["id"]] = c_["imf_p"]
     # column / pedestal that cannot carry the capacity-design shear even at the closest ties → one size wider next pass (auto columns only)
     _bw = {}
@@ -4452,7 +5380,7 @@ for s_ in BEAM_SPANS:
     sid = "%s-%d" % (s_["line"], s_["span_no"]); w = []
     rb = s_["Mpos"] / s_["phiMn_bot"] if s_.get("phiMn_bot") else 0.0; rt = -min(s_["Mneg1"], s_["Mneg2"]) / s_["phiMn_top"] if s_.get("phiMn_top") else 0.0
     if max(rb, rt) > 1.0 + 1e-6: w.append("ดัด %.2f" % max(rb, rt))
-    if s_.get("stir") and s_.get("s_req") and s_["stir"]["s"] > s_["s_req"] + 1e-6: w.append("แรงเฉือน (ปลอก @%.1f > %.1f ซม.)" % (s_["stir"]["s"], s_["s_req"]))
+    if s_.get("stir") and s_.get("s_req") and s_["stir"]["s"] > s_["s_req"] * (s_.get("nl", 2) * BAR_A[s_.get("sd", 6)]) / max(s_.get("_avreq", 2 * BAR_A[6]), 1e-9) + 1e-6: w.append("แรงเฉือน (ปลอก @%.1f > %.1f ซม.)" % (s_["stir"]["s"], s_["s_req"]))
     if not s_.get("tor_ok", True): w.append("แรงบิด")
     _sdn = s_.get("sd", 6)                               # main bars in one row with the chosen stirrup (= page check "fit")
     if not bar_fits(*s_["bot"], s_["b"], _sdn) or not bar_fits(*s_["top"], s_["b"], _sdn): w.append("เหล็กแถวเดียวระยะช่องว่างไม่พอ (ขยาย b)")
@@ -4467,6 +5395,8 @@ for c in COLUMNS:
     if c["upper"] and c["ratio_c"] > 1.0 + 1e-6: w.append("เสา P-M %.2f" % c["ratio_c"])
     if not c["planted"] and c["ratio_p"] > 1.0 + 1e-6: w.append("ตอม่อ P-M %.2f" % c["ratio_p"])
     if max(c.get("Pratio_c", 0), c.get("Pratio_p", 0)) > 1.0 + 1e-6: w.append("แรงอัดเกิน φPn,max")
+    if c["upper"] and not c.get("tp_ok", True): w.append("ปลอกเสา %s ไม่ยึดเหล็กยืนตาม ACI 25.7.2.3 (ระยะช่องว่าง %.1f ซม.)" % (TIE_PAT[c["tp"]], c.get("tie_clear", 0)))
+    if not c["planted"] and not c.get("ptp_ok", True): w.append("ปลอกตอม่อ %s ไม่ยึดเหล็กยืนตาม ACI 25.7.2.3" % TIE_PAT[c["ptp"]])
     if c.get("imf") and not c["imf"].get("ok", True): w.append("รายละเอียดเหนียวเสา")
     if c.get("imf_p") and not c["imf_p"].get("ok", True): w.append("รายละเอียดเหนียวตอม่อ")
     if (NSTORY > 1 or SMF_ON) and c["upper"] and c.get("psec") and c["id"] not in PLANTED and (c["psec"]["b"] < c["sec"]["b"] or c["psec"]["h"] < c["sec"]["h"]):
@@ -4505,8 +5435,10 @@ if FRAME3D.get("on"):
 for c_ in CSLABS:
     if not c_.get("ok", True): _ng("cs", c_.get("id", ""), "พื้นยื่น %s" % c_.get("id", ""), ", ".join(t_.split(":")[0] for t_, o_ in c_.get("checks", []) if not o_), "4")
 for d_ in STAIR_DES:
-    if not d_.get("ok", True): _ng("stair", d_.get("id", ""), "บันได %s" % d_.get("id", ""), "ดัด/เฉือน", "4")
+    if not d_.get("ok", True): _ng("stair", d_.get("id", ""), "บันได %s" % d_.get("id", ""), ", ".join([t_.split(":")[0].split(" @")[0] for t_, o_ in (d_.get("det") or {}).get("chk", []) if not o_] + (["ดัด/เฉือน"] if not (d_["phiMn"] >= d_["Mu"] and d_["Vu"] <= d_["phiVc"]) else [])), "4")
 if (SLAB_RES or {}).get("S1") and not SLAB_RES["S1"].get("ok", True): _ng("slab", "S1", "พื้น S1", "ดัด/เฉือน/ความหนา", "4")
+for _pr in POOLS:
+    if not _pr["ok"]: _ng("pool", _pr["id"], "สระว่ายน้ำ %s" % _pr["id"], "; ".join(t_ for t_, o_ in _pr["checks"] if not o_)[:160], "4")
 if FLAT and FLAT.get("panels"):
     for cid_, v_ in (FLAT.get("cols") or {}).items():
         if not v_.get("ok", True): _ng("flat", cid_, "Flat slab ที่เสา %s" % cid_, "เฉือนทะลุ/เหล็ก", "7A")
@@ -4518,13 +5450,55 @@ if SEISR.get("on"):
     pass
 for o_ in LINTELS:
     if not o_["ok"]: _ng("swall", o_["id"], "คานทับหลัง %s" % o_["id"], "; ".join(c_[0] for c_ in o_["chk"] if not c_[1]), "9C")
+# ---- collectors + diaphragm shear (buildings with shear walls / lift cores, seismic) — ACI 318-19 12.5.4 / 18.12.7.6 (Ω0) / 12.5.3.3:
+#   per storey level and direction, the walls parallel to it take frac[d] of the storey force F_k, shared among their axis lines by Σlw³ ;
+#   the diaphragm delivers it along the full building length B on that line → unit shear v = V_line / B ; collector force at a wall end
+#   Fc = v · (length of building beyond that end) ; Ω0 × E_fac on collectors ; beam on the wall axis = collector (φTn = 0.9 fy As, all longitudinal bars),
+#   no beam → collector bars in the slab along the wall axis (As = Ω0·Fc / φfy, ≥ 2-DB12) ; slab in-plane shear φvn = 0.75(0.53√f'c + ρt fy)·t
+COLLECT, DIAPH_SH = [], []
+if SWALL.get("on") and SEISR.get("on") and SEISR.get("stories") and SW_LEGS:
+    _xs = [cxy(c)[0] for c in COLS]; _ys = [cxy(c)[1] for c in COLS]; _om = float(SEISR.get("Omega0") or 2.5) * float(SEISR.get("E_fac") or 1.0)
+    _ts = SLAB_SEC["S1"]["t"] * 100; _rt = BAR_A[9] / (20.0 * _ts); _phv = 0.75 * (0.53 * math.sqrt(MAT["fc"]) + _rt * MAT["fy"]) * _ts * 100      # kg/m, RB9@0.20 slab
+    for d_ in ("x", "y"):
+        fr_ = float((SWALL.get("frac") or {}).get(d_) or 0.0)
+        if fr_ <= 0: continue
+        Lg_ = [g_ for g_ in SW_LEGS if g_["orient"] == d_]; ax_ = {}
+        for g_ in Lg_: ax_.setdefault(round(g_["y1"] if d_ == "x" else g_["x1"], 2), []).append(g_)
+        I_ = {k_: sum(g_["lw"] ** 3 for g_ in v_) for k_, v_ in ax_.items()}; It_ = sum(I_.values()) or 1.0
+        E0_, E1_ = (min(_xs), max(_xs)) if d_ == "x" else (min(_ys), max(_ys)); B_ = max(E1_ - E0_, 1e-3)
+        for s_ in SEISR["stories"]:
+            k_ = int(s_["st"]); zl_ = (LEVZ.get(k_ + 1) if EXPL else (GEO["floor_top"] + sum(STORY_H[:k_]))) or 0.0
+            for f_, legs_ in ax_.items():
+                if all(SW_ZT(g_) < zl_ - 0.05 for g_ in legs_): continue          # the wall stops below this level
+                V_ = float(s_["F"]) * fr_ * I_[f_] / It_; v_ = V_ / B_
+                a0_ = min(min(g_["x1"], g_["x2"]) if d_ == "x" else min(g_["y1"], g_["y2"]) for g_ in legs_); a1_ = max(max(g_["x1"], g_["x2"]) if d_ == "x" else max(g_["y1"], g_["y2"]) for g_ in legs_)
+                ok_d = v_ <= _phv
+                DIAPH_SH.append(dict(level=k_, dir=d_, line=f_, V=V_, v=v_, phiv=_phv, ok=ok_d))
+                if not ok_d: _ng("swall", "diaph-%s-%d-%s" % (d_, k_, f_), "แรงเฉือนในระนาบพื้นชั้น %d แนว %s %.2f" % (k_ + 1, d_.upper(), f_), "v %.0f > φvn %.0f กก./ม." % (v_, _phv), "9C")
+                for side_, (e0_, e1_) in (("ต้น", (E0_, a0_)), ("ปลาย", (a1_, E1_))):
+                    Lc_ = e1_ - e0_
+                    if Lc_ < 0.30: continue
+                    Fc_ = v_ * Lc_; Fu_ = _om * Fc_
+                    cand_ = [sp_ for sp_ in BEAM_SPANS if sp_.get("line") in LN and LN[sp_["line"]]["orient"] == d_ and abs(LN[sp_["line"]]["fixed"] - f_) <= 0.30
+                             and (LEV(LN[sp_["line"]]) == k_ + 1 if EXPL else (LN[sp_["line"]]["level"] == (Rf if k_ == NSTORY else F)))
+                             and min(sp_["x2"], e1_) - max(sp_["x1"], e0_) > 0.05]
+                    if cand_:
+                        sp_ = min(cand_, key=lambda q_: AREA(q_["top"]) + AREA(q_["bot"]) + AREA(q_.get("top2") or (0, 12)) + AREA(q_.get("bot2") or (0, 12)))
+                        As_ = AREA(sp_["top"]) + AREA(sp_["bot"]) + AREA(sp_.get("top2") or (0, 12)) + AREA(sp_.get("bot2") or (0, 12)); phT_ = 0.9 * MAT["fy"] * As_
+                        ok_ = phT_ >= Fu_; add_ = 0 if ok_ else max(2, math.ceil((Fu_ - phT_) / (0.9 * MAT["fy"] * BAR_A[12])))
+                        COLLECT.append(dict(level=k_, dir=d_, line=f_, side=side_, L=Lc_, Fc=Fc_, Fu=Fu_, Om=_om, beam=sp_["line"], As=As_, phiT=phT_, ok=ok_, add=add_))
+                        if not ok_: _ng("swall", "coll-%s-%d-%s-%s" % (d_, k_, f_, side_), "คานรวมแรง (collector) %s ชั้น %d" % (sp_["line"], k_ + 1),
+                                        "Ω0·Fc %.0f > φTn %.0f กก. — เพิ่ม %d-DB12 ตลอดความยาวรวมแรง %.2f ม." % (Fu_, phT_, add_, Lc_), "9C")
+                    else:
+                        n_ = max(2, math.ceil(Fu_ / (0.9 * MAT["fy"] * BAR_A[12])))
+                        COLLECT.append(dict(level=k_, dir=d_, line=f_, side=side_, L=Lc_, Fc=Fc_, Fu=Fu_, Om=_om, beam=None, As=n_ * BAR_A[12], phiT=0.9 * MAT["fy"] * n_ * BAR_A[12], ok=True, add=n_))
 if SEISR.get("on"):
     if SEISR.get("drift") and not SEISR["drift"]["ok"]: _ng("seis", "drift", "การเคลื่อนตัวสัมพัทธ์ (แผ่นดินไหว)", "%.1f > %.1f มม." % (max(SEISR["drift"]["dx"], SEISR["drift"]["dy"]), SEISR["drift"]["lim"]), "6.2")
 for s_ in (SEISR.get("stories") or [])[1:]:
     if s_["drift"] and not s_["drift"]["ok"]: _ng("seis", "drift%d" % s_["st"], "การเคลื่อนตัวสัมพัทธ์ชั้น %d (แผ่นดินไหว)" % s_["st"], "Δ %.1f / %.1f > %.1f มม." % (s_["drift"]["dx"], s_["drift"]["dy"], s_["drift"]["lim"]), "6.2")
 if SEISR.get("on") and SEISR.get("pdelta") and not SEISR["pdelta"]["ok"]: _ng("seis", "pdelta", "เสถียรภาพ P-Δ (แผ่นดินไหว)", "θ %.3f > θmax %.3f" % (max(v_["theta"] for v_ in SEISR["pdelta"]["dirs"].values()), SEISR["pdelta"]["thmax"]), "6.2")
 if WINDR.get("on") and WINDR.get("drift") and not WINDR["drift"]["ok"]: _ng("seis", "driftW", "การเคลื่อนตัวสัมพัทธ์ (ลม)", "%.1f > %.1f มม." % (max(WINDR["drift"]["dx"], WINDR["drift"]["dy"]), WINDR["drift"]["lim"]), "6.3")
-NG_CAT = dict(beam="คาน", col="เสา/ตอม่อ", ftg="ฐานราก", strap="คานเชื่อมฐานราก", rsteel="โครงหลังคาเหล็ก", upl="แรงยกหลังคา", brace="ค้ำยันหลังคา", conn="จุดต่อเหล็ก",
+NG_CAT = dict(pool="สระว่ายน้ำ", beam="คาน", col="เสา/ตอม่อ", ftg="ฐานราก", strap="คานเชื่อมฐานราก", rsteel="โครงหลังคาเหล็ก", upl="แรงยกหลังคา", brace="ค้ำยันหลังคา", conn="จุดต่อเหล็ก",
               wall="ผนังรับลม", f3d="โครง 3 มิติ", cs="พื้นยื่น", stair="บันได", slab="พื้น", flat="Flat slab", smf="รายละเอียดเหนียวพิเศษ (R = 8)", swall="ผนังรับแรงเฉือน/แกนลิฟต์", flr="ผังรายชั้น", seis="แผ่นดินไหว/ลม")
 print("NG ALL (%d): %s" % (len(NG_ALL), "; ".join("%s %s" % (n_["nm"], n_["why"]) for n_ in NG_ALL) or "none"))
 if SMF.get("on"):
@@ -4554,11 +5528,15 @@ if SWALL.get("on"):                     # clashes: wall vs columns, slabs across
         if hit_: _ng("swall", w_["id"] + "-ftgclash", "ฐานรากผนัง %s" % w_["id"], "ซ้อนฐานรากเสา %s — ใช้ฐานรากร่วม/แพ หรือเสาเข็มใต้ผนัง (ปริมาณขุดดินซ้ำ)" % ", ".join(hit_), "9C")
 for q_ in (SWALL.get("legs") or []):
     if not q_["ok"]: _ng("swall", q_["leg"]["id"], "ผนัง %s" % q_["leg"]["id"], " ; ".join(c_[0] + ": " + c_[2] for c_ in q_["checks"] if not c_[1]), "9C")
+for wid_, r_ in ((SWALL.get("roofs") or {}) if isinstance(SWALL, dict) else {}).items():
+    if r_.get("chk") and not r_.get("ok", True): _ng("swall", wid_ + "-roof", "พื้นหลังคาลิฟต์ %s" % wid_, " ; ".join(c_[0] for c_ in r_["chk"] if not c_[1]), "9C")
 for w_ in (SWALL.get("walls") or []):
     if not w_["ftg"]["ok"]:
         _f = w_["ftg"]; _why = []
         if not _f.get("v_ok", True): _why.append("เฉือนทางเดียวไม่พอ — เพิ่มความหนาฐาน (%.2f ม.)" % _f["t"])
         if not _f.get("as_ok", True): _why.append("เหล็กล่าง DB%d @%.1f = %.2f < As %.2f ตร.ซม./ม." % (_f["db"], _f["s"], _f.get("As_prov", 0), _f["As"]))
+        if _f.get("sump_ng"): _why.append(_f["sump_ng"])
+        if not _f.get("at_ok", True): _why.append("เหล็กบน DB%d @%.1f = %.2f < As %.2f ตร.ซม./ม." % (_f["tdb"], _f["ts"], _f.get("As_t_prov", 0), _f["As_t"]))
         if not _f["otm_ok"]: _why.append("ต้านการพลิกคว่ำ/แรงถอนไม่พอ")
         if _f["qmax"] > 1.33 * _f["qa"] + 1e-6 or _f.get("q_g", 0) > _f["qa"] + 1e-6: _why.append("%s %.0f > %.0f — ขยายฐาน/ใช้เข็ม" % ("แรงต่อเข็ม" if _f.get("kind") == "pile" else "qmax", _f["qmax"], 1.33 * _f["qa"]))
         _ng("swall", w_["id"] + "-ftg", "ฐานรากผนัง %s" % w_["id"], " ; ".join(_why) or "ไม่ผ่าน", "9C")
@@ -4572,13 +5550,31 @@ if SMF.get("on"):
                              (" ; แรงเฉือนจุดต่อ Vj %.0f > φVn %.0f" % (j_["joint"]["Vj"], j_["joint"]["cap"]) if not j_["joint"]["ok"] else ""), "9S")
 if COL_K0_NEED and max(COL_K0_NEED.values()) > COL_K0:
     json.dump(dict(sig=FB_SIG, data=dict(k=max(COL_K0_NEED.values()), why=COL_K0_NEED)), open(_CMF, "w"), ensure_ascii=False); print("RERUN column minimum (%s): auto columns start at %dx%d" % ("/".join(k_ for k_, v_ in COL_K0_NEED.items() if v_ > COL_K0), COL_CANDS[max(COL_K0_NEED.values())]["b"], COL_CANDS[max(COL_K0_NEED.values())]["h"]))
+def lat_story_levels(kind):
+    """[(storey no., level name, z, Fx, Fy, Vx, Vy)] — force put in at each floor/roof level and the storey shear below it (kg, unfactored) ;
+    the same numbers as the 3D page panel “แรงเข้าแต่ละชั้น” (cad_json lateral_forces.stories)"""
+    R = SEISR if kind == "E" else WINDR
+    if not R.get("on"): return []
+    if kind == "E":
+        st = R.get("stories") or [dict(st=1, F=R["V"], V=R["V"])]
+        rows = [(s_["st"], s_["F"], s_["F"], s_["V"], s_["V"]) for s_ in st]
+    else:
+        st = R.get("stories") or [dict(st=1, Vx=R["dir"]["x"]["F"], Vy=R["dir"]["y"]["F"])]
+        rows = [(s_["st"], s_["Vx"] - (st[i + 1]["Vx"] if i + 1 < len(st) else 0.0), s_["Vy"] - (st[i + 1]["Vy"] if i + 1 < len(st) else 0.0), s_["Vx"], s_["Vy"]) for i, s_ in enumerate(st)]
+    out = []
+    for j, (n_, Fx, Fy, Vx, Vy) in enumerate(rows):
+        k_ = j + 2; z_ = LEVZ.get(k_, GEO["z_roof"]) if NSTORY > 1 else GEO["z_roof"]
+        nm_ = LEVNAME.get(k_) if EXPL else None
+        nm_ = nm_ or ("หลังคา" if k_ == NSTORY + 1 else "พื้นชั้น %d" % k_)
+        out.append((n_, nm_, z_, Fx, Fy, Vx, Vy))
+    return out
 DATA = dict(SLAB_DROP=SLAB_DROP, PLANTED=sorted(PLANTED), PLANT_BASE=PLANT_BASE, DEL_TOP=DEL_TOP, FLAT=FLAT, COLH=COLH, SCOPE=SCOPE, SCOPE_ROOF=SCOPE_ROOF, SHEETS=PROJ.get("sheets") or [], GRID_AUTO=GRID_AUTO, COL_GRID=COL_GRID, ROOF_AUTO=ROOF_AUTO, ROOF_EDIT=ROOF_EDIT, ROOF_AUTO_STATS=(ROOF_AUTO_RES or {}).get("stats"), TRUSSES=TRUSSES, META=META, MAT=MAT, LOAD=LOAD, GEO=GEO, X=X, Y=Y, COLS=COLS, SLABS=SLABS, LINES=LINES,
             WALLS=WALLS, SLAB_TO_BEAM=SLAB_TO_BEAM, RES=RES, COL_LOAD=COL_LOAD, BEAM_SPANS=BEAM_SPANS,
-            GROUP_INFO=GROUP_INFO, COLUMNS=COLUMNS, FOOT=FOOT, FTYPES=FTYPES, SLAB_RES=SLAB_RES,
+            GROUP_INFO=GROUP_INFO, POOLS=POOLS, POOL_CELLS=POOL_CELLS, COLUMNS=COLUMNS, FOOT=FOOT, FTYPES=FTYPES, SLAB_RES=SLAB_RES,
             STEEL=STEEL, COL_TYPES=COL_TYPES, ped_h=ped_h,
             ROOF_D=ROOF_D, ROOF_L=ROOF_L, ROOF_TRIB=ROOF_TRIB, B1_ITEMS=B1_ITEMS, qD_slab=qD_slab, qL_slab=qL_slab, SLAB_DL=SLAB_DL, qD0=qD0, qL0=qL0, STRAPS=STRAPS,
             XBC=XBC, XST=XST, YST=YST, ROOF_LOADS=ROOF_LOADS, ROOF_PTS=ROOF_PTS, STEEL_SEC=STEEL_SEC, STEEL_EDIT=STEEL_EDIT, RBMAT=RBMAT,
-            STEEL_LINES=STEEL_LINES, CBEAMS=CBEAMS, FIRE=FIRE, COVER_USER=COVER_USER, EXPL=EXPL, PLEV=PLEV, LEVZ=LEVZ, LEVNAME=LEVNAME, COL_TOP=COL_TOP, SWALL=SWALL, SW_GRAV=SW_GRAV, WALL_SUPS=WALL_SUPS, LATF=LATF, FRES=FRES, SW_STV=SW_STV, D3=D3, DIA3D=DIA3D, TORS3D=TORS3D, AX3D=AX3D, LINTELS=LINTELS, COL3D=COL3D, SW3D=SW3D, FRAME_LAT=FRAME_LAT, SWALLS_IN=SWALLS_IN, SW_LEGS=SW_LEGS, SW_LAT=SW_LAT, NSTORY=NSTORY, STORY_H=STORY_H, NSUSP=NSUSP, UPPER_ITEMS=UPPER_ITEMS, UPPER_GS=UPPER_GS, FVAR=FVAR, FLOOR_INFO=FLOOR_INFO, FSQL=FSQL, COL_K0=COL_K0, COL0=COL0, SMF=SMF, UPLIFT=UPLIFT, SEIS_DET=SEIS_DET, WALLW=WALLW, OPENINGS=OPENINGS, NG_ALL=NG_ALL, NG_CAT=NG_CAT, SUGGEST=SUGGEST, SUGGEST_S=SUGGEST_S, ROOF_BRACE=ROOF_BRACE, HOOK_FIX=HOOK_FIX, FTG_LATR=FTG_LATR, ROOF_UPC=ROOF_UPC, FRAME3D=FRAME3D, CONNS=CONNS, STEEL_METHOD=STEEL_METHOD, SKD=SKD, SKL=SKL, Ft_s=Ft_s, CPL=CPL, DEL_COLS=DEL_COLS, BTYPE=BTYPE, REL_IN=REL_IN, DTOP=DTOP, FTYPE_KEY=FTYPE_KEY, FTG_EDIT=FTG_EDIT, PAR=PAR, STD=STD, CODE=CODE, SEISR=SEISR, WINDR=WINDR, DIAPHR=DIAPHR, WIND=WIND, DIAPH=DIAPH, KD=KD, KL=KL, DEL_LINES=DEL_LINES, STAIRS=STAIRS, STAIR_DES=STAIR_DES, EXTRA_COLS=EXTRA_COLS, NO_UPPER=NO_UPPER, CANOPY_D=CANOPY_D, CANOPY_L=CANOPY_L,
+            STEEL_LINES=STEEL_LINES, CBEAMS=CBEAMS, FIRE=FIRE, COVER_USER=COVER_USER, EXPL=EXPL, PLEV=PLEV, LEVZ=LEVZ, LEVNAME=LEVNAME, COL_TOP=COL_TOP, SWALL=SWALL, COLLECT=COLLECT, DIAPH_SH=DIAPH_SH, SW_GRAV=SW_GRAV, WALL_SUPS=WALL_SUPS, LATF=LATF, FRES=FRES, SW_STV=SW_STV, D3=D3, DIA3D=DIA3D, TORS3D=TORS3D, AX3D=AX3D, LINTELS=LINTELS, COL3D=COL3D, SW3D=SW3D, FRAME_LAT=FRAME_LAT, SWALLS_IN=SWALLS_IN, SW_LEGS=SW_LEGS, SW_LAT=SW_LAT, NSTORY=NSTORY, STORY_H=STORY_H, NSUSP=NSUSP, UPPER_ITEMS=UPPER_ITEMS, UPPER_GS=UPPER_GS, FVAR=FVAR, FLOOR_INFO=FLOOR_INFO, FSQL=FSQL, COL_K0=COL_K0, COL0=COL0, SMF=SMF, UPLIFT=UPLIFT, SEIS_DET=SEIS_DET, WALLW=WALLW, OPENINGS=OPENINGS, NG_ALL=NG_ALL, NG_CAT=NG_CAT, SUGGEST=SUGGEST, SUGGEST_S=SUGGEST_S, ROOF_BRACE=ROOF_BRACE, HOOK_FIX=HOOK_FIX, FTG_LATR=FTG_LATR, ROOF_UPC=ROOF_UPC, FRAME3D=FRAME3D, CONNS=CONNS, STEEL_METHOD=STEEL_METHOD, SKD=SKD, SKL=SKL, Ft_s=Ft_s, CPL=CPL, DEL_COLS=DEL_COLS, BTYPE=BTYPE, REL_IN=REL_IN, DTOP=DTOP, FTYPE_KEY=FTYPE_KEY, FTG_EDIT=FTG_EDIT, PAR=PAR, STD=STD, CODE=CODE, SEISR=SEISR, WINDR=WINDR, DIAPHR=DIAPHR, WIND=WIND, DIAPH=DIAPH, KD=KD, KL=KL, DEL_LINES=DEL_LINES, STAIRS=STAIRS, STAIR_DES=STAIR_DES, EXTRA_COLS=EXTRA_COLS, NO_UPPER=NO_UPPER, CANOPY_D=CANOPY_D, CANOPY_L=CANOPY_L,
             ROOF_STEEL_SW=ROOF_STEEL_SW, E1=E1, E2=E2, RIDGE1=RIDGE1, RIDGE2=RIDGE2, ORDER=ORDER, EDITS=EDITS, EDIT_LOG=EDIT_LOG, BAR_W=BAR_W, BAR_A=BAR_A, rho_max=rho_max)
 if __name__ == "__main__":
     pickle.dump(DATA, open(P_DIR + "/data.pkl", "wb"))

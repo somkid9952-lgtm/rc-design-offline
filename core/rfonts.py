@@ -5,6 +5,7 @@ import os, shutil, subprocess, glob
 HERE = os.path.dirname(os.path.abspath(__file__)); FDIR = os.path.join(HERE, "fonts")
 MPL = ["Arial", "Liberation Sans", "Noto Sans Thai"]
 CSS = "Arial, 'Liberation Sans', 'Noto Sans Thai', sans-serif"
+MONO = "'Courier New', 'Liberation Mono', 'DejaVu Sans Mono', 'Noto Sans Thai', monospace"      # report font option "mono" (text-report look)
 TH_FILE = os.path.join(FDIR, "NotoSansThai-Regular.ttf")
 def _setup():
     files = sorted(glob.glob(os.path.join(FDIR, "*.ttf")))
@@ -35,6 +36,6 @@ def face_css():
     import pathlib
     out = []
     for f in sorted(glob.glob(os.path.join(FDIR, "*.ttf"))):
-        b = os.path.basename(f); fam = "Noto Sans Thai" if b.startswith("NotoSansThai") else "Liberation Sans"
+        b = os.path.basename(f); fam = "Noto Sans Thai" if b.startswith("NotoSansThai") else "DejaVu Sans Mono" if b.startswith("DejaVuSansMono") else "Liberation Sans"
         out.append("@font-face{font-family:'%s';src:url('%s');font-weight:%s;}" % (fam, pathlib.Path(f).as_uri(), "bold" if "Bold" in b else "normal"))
     return "".join(out)

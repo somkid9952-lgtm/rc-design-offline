@@ -3,7 +3,7 @@
    header (Materials Data | Design Section | Strength Reduction Factor) -> FBD / SFD / BMD of the whole beam line with values
    -> Design Reinforcement table (Middle span | Support) -> Shear & Stirrup table -> Section Diagram (Middle | Support).
    Also columns (P-M) and slabs in the same layout.  Used by report.py (section 11)."""
-import math
+import math, os
 import numpy as np
 import matplotlib, matplotlib.transforms
 matplotlib.use("Agg")
@@ -103,12 +103,14 @@ def beam_fbd_fig(line_id, fname):
     ax.fill_between(x, Mf, 0, where=Mf >= 0, color=BLUE, alpha=0.10, lw=0, interpolate=True)
     ax.fill_between(x, Mf, 0, where=Mf < 0, color=RED, alpha=0.08, lw=0, interpolate=True)
     ax.plot(x, Mf, color=BLUE, lw=1.2)
-    ax.plot(x, r["Mu_max"], color=BLUE, lw=0.6, ls=(0, (3, 2)), alpha=0.6); ax.plot(x, r["Mu_min"], color=RED, lw=0.6, ls=(0, (3, 2)), alpha=0.6)
+    Mdn = design_Mmin(line_id)                    # design (−) envelope incl. the end moments from the 3D frame / ACI exterior floor
+    ax.plot(x, r["Mu_max"], color=BLUE, lw=0.6, ls=(0, (3, 2)), alpha=0.6); ax.plot(x, Mdn, color=RED, lw=0.6, ls=(0, (3, 2)), alpha=0.6)
+    ax.fill_between(x, Mdn, 0, where=Mdn < -1, color=RED, alpha=0.08, lw=0, interpolate=True)
     for k in range(len(sx) - 1):
         j = _peaks(x, r["Mu_max"], sx[k], sx[k + 1], "max")
         if j is not None and r["Mu_max"][j] > 1: ax.text(x[j], r["Mu_max"][j], n2(r["Mu_max"][j]), ha="center", va="bottom", fontsize=7, color=INK)
     for p_, j in zip(sx, r["sup_nodes"]):
-        v = r["Mu_min"][j]
+        v = Mdn[j]
         ax.text(p_, v, n2(v) if abs(v) > 1 else "0.00", ha="center", va="top", fontsize=7, color=INK)
     ax.axis("off"); ax.text(1.0, 0.0, "BMD", transform=matplotlib.transforms.blended_transform_factory(ax.transAxes, ax.transData), color=RED, fontsize=9, weight="bold", va="center")
     for ax in axs: ax.set_xlim(a - 0.25, b + 0.25)
@@ -121,7 +123,7 @@ def beam_fbd_fig(line_id, fname):
 def section_pair_fig(gi, s, fname):
     fig, axs = plt.subplots(1, 2, figsize=(5.6, 2.6))
     for ax, (ttl, top2, bot2) in zip(axs, [("Middle", (0, 12), s.get("bot2", (0, 12))), ("Support", s.get("top2", (0, 12)), (0, 12))]):
-        draw_section(ax, s["b"], s["h"], s["top"], s["bot"], s["stir"]["s"], top2=top2, bot2=bot2, dims=True)
+        draw_section(ax, s["b"], s["h"], s["top"], s["bot"], (s["stir"].get("s2") or s["stir"]["s"]) if ttl == "Middle" else s["stir"]["s"], top2=top2, bot2=bot2, dims=True)
         ax.set_title(ttl, color="#1a7f37" if ttl == "Middle" else "#1a7f37", fontsize=9, weight="bold")
     fig.tight_layout(); FG.save(fig, fname)
 
@@ -167,6 +169,13 @@ def beam_sheet_html(mark, img):
     if s.get("M3d") and NSTORY > 1:              # multi-storey: the governing design forces include the 3D frame envelope of every storey
         m3 = s["M3d"]; H.append("<p class='note' style='margin:2px 0'>อาคาร %d ชั้น: แรงออกแบบ = ค่ามากของการวิเคราะห์ทีละแนวกับโครงข้อแข็ง 3 มิติทุกชั้น (แรงโน้มถ่วง + ลม/แผ่นดินไหว, หัวข้อ 3.1) — "
                                 "3D: Mu+ %s, Mu− ปลาย %s / %s กก.-ม., Vu %s กก. ; ใช้เหล็กชุดเดียวกันทุกชั้นทั่วไป</p>" % (NSTORY, n0(m3[0]), n0(m3[1]), n0(m3[2]), n0(m3[3])))
+    src_ = s.get("Mend_src") or {}
+    if src_ and NSTORY == 1:
+        _f = src_.get("f3d"); _a = src_.get("aci")
+        H.append("<p class='note' style='margin:2px 0'>Mu− ปลายคาน ซ้าย / ขวา (กก.-ม.): ทีละแนว %s / %s%s%s → ใช้ออกแบบ %s / %s (ค่าวิกฤต ; ปลายริมหล่อติดเสามีโมเมนต์จากความแข็งของเสา)</p>" % (
+            n0(src_["line"][0]), n0(src_["line"][1]),
+            (" · โครงข้อแข็ง 3 มิติ %s / %s" % (n0(_f[0]), n0(_f[1]))) if _f else "",
+            (" · ACI 6.5.2 ปลายริม %s / %s" % (n0(_a[0]), n0(_a[1]))) if _a else "", n0(s["Mneg1"]), n0(s["Mneg2"])))
     rows = [("Mu", "Maximum Moment", n2(mid["Mu"]), "&lt;&lt; [Positive +]", n2(sup["Mu"]), "&lt;&lt; [Negative -]", "kg.-m."),
             ("ρb", "0.85β1(f'c/fy)(6120/(6120+fy))", "%.4f" % mid["rb"], "", "%.4f" % sup["rb"], "", "-"),
             ("φbMn", "φAsfy(d−a/2) at 0.75ρb", n2(mid["phiMn1"]), "", n2(sup["phiMn1"]), "", "kg.-m."),
@@ -186,7 +195,7 @@ def beam_sheet_html(mark, img):
     for a, b_, c, d, g in [("Vu", "Maximum Shear", n2(sh["Vu"]), "", "kg."), ("φvVc", "φ0.53√f'c·bd", n2(sh["phiVc"]), "", "kg."),
                            ("φv1.1√f'c·bd", "", n2(sh["p11"]), "", "kg."), ("φv2.1√f'c·bd", "", n2(sh["p21"]), ok(sh["Vu"] <= sh["p21"] + sh["phiVc"]), "kg."),
                            ("Maximum Stirrups Spacing (S_max)", "min(d/2, Av·fy/3.5b)", "%.3f" % sh["smax"], "&lt;&lt; [Available]", "m."),
-                           ("Using Stirrups Spacing (S_use)", "", "1-RB%d @%s" % (s.get("sd", 6), fs_(sh["suse"])), ok(sh["suse"] <= sh["smax"] + 1e-6), "m.")]:
+                           ("Using Stirrups Spacing (S_use)", "", "%s @%s" % (_stl(s), fs_(sh["suse"])), ok(sh["suse"] <= sh["smax"] + 1e-6), "m.")]:
         H.append("<tr><td class='l'>%s</td><td class='l f'>%s</td><td>%s</td><td class='l'>%s</td><td>%s</td></tr>" % (a, b_, c, d, g))
     H.append("</table><h3><u>Section Diagram</u></h3>" + img(sname, "40%"))
     return "\n".join(H)
@@ -196,7 +205,8 @@ def _slt(sl):
     kind = "เสายาว" if sl.get("kind") == "long" else "เสาสั้น"
     tag = {"auto": "", "short": " (กำหนดเสาสั้น)", "long": " (กำหนดเสายาว)"}.get(sl.get("mode", "auto"), "")
     w = " <b style='color:#c00'>⚠ เกินขีดจำกัด</b>" if sl.get("warn") else ""
-    return "%.2f ; %.1f (%g) ; %s%s ; %.3f%s" % (sl.get("K", 1.0), sl["klr"], sl.get("lim", 34), kind, tag, sl["delta"], w)
+    cm = (" (Cm %.2f)" % sl["Cm"]) if sl.get("Cm") is not None and abs(sl["Cm"] - 1.0) > 1e-6 else ""
+    return "%.2f ; %.1f (%.1f) ; %s%s ; %.3f%s%s" % (sl.get("K", 1.0), sl["klr"], sl.get("lim", 34), kind, tag, sl["delta"], cm, w)
 
 
 def column_sheet_html(c, img):
@@ -254,6 +264,13 @@ def slab_sheet_html(img):
                  + "".join("<tr><td class='l'>%s</td><td>%.2f × %.2f</td><td>%.2f</td><td>%d</td><td>%s</td><td>%.3f</td><td>%s</td><td>%.3f</td><td>%s / %s</td><td>%s</td></tr>" % (
                      p_["id"], p_["S"], p_["Lg"], p_["m"], p_["case"], " / ".join("%.3f" % v for v in p_["Cs"]), p_["Cp"], " / ".join("%.3f" % v for v in p_["Cl"]), p_["Cpl"],
                      n0(p_["Mps"]), n0(p_["Mns"]), ok(p_["ok"])) for p_ in S1["panels"]) + "</table><p class='note' style='margin:0'>ขอบต่อเนื่อง = มีพื้นหล่อในที่ด้านตรงข้ามยาว ≥ 50% ของขอบ ; ออกแบบเหล็กจากค่าสูงสุดของทุกแผ่น</p>")
+        _fp = [p_ for p_ in S1["panels"] if p_.get("fem")]
+        if _fp:
+            H.append("<h3><u>FEM Plate Moments (Wood–Armer, %gD + %gL)</u></h3><table class='cs'><tr><th class='l'>แผ่น</th><th>+M สั้น</th><th>−M สั้น</th><th>+M ยาว</th><th>−M ยาว</th><th>δ D+L (mm.)</th><th></th></tr>" % (KD, KL)
+                     + "".join("<tr><td class='l'>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%.1f</td><td>%s</td></tr>" % (
+                         p_["id"], n0(p_["Mps"]), n0(p_["Mns"]), n0(p_["Mpl"]), n0(p_["Mnl"]), float(p_.get("fem_w") or 0), ok(p_["ok"])) for p_ in _fp)
+                     + "</table><p class='note' style='margin:0'>วิธีวิเคราะห์ FEM: พื้นหล่อในที่สองทางเป็น plate element (ACM 4 จุดต่อ, ชิ้น ≤ 0.50 ม.) ต่อร่วมกับคานในโครง 3 มิติ ; "
+                       "+M = mx, my + |mxy| สูงสุดที่กลางชิ้น ; −M = ค่าเฉลี่ยครึ่งกลางของขอบ (mx, my − |mxy|) ; แผ่นนี้แทนค่าสัมประสิทธิ์ในตารางข้างบน</p>")
         H.append("<h3><u>Design Reinforcement</u></h3><table class='cs'><tr><th class='l'>ตำแหน่ง</th><th>M (kg.-m./m.)</th><th>As,req</th><th>As,min</th><th>Using</th><th>As,prov</th><th></th></tr>")
         for nm, M, As, Ad, db, s_ in S1["rows"]:
             H.append("<tr><td class='l'>%s</td><td>%s</td><td>%.2f</td><td>%.2f</td><td>RB9 @%.2f</td><td>%.2f</td><td class='l'>%s</td></tr>" % (nm, n2(M), As, S1["Asmin"], S1["s"], S1["As_prov"], ok(S1["As_prov"] >= Ad - 1e-6)))
@@ -266,6 +283,10 @@ def slab_sheet_html(img):
     return "\n".join(H)
 
 # ====================================================================== per-member sheets (one page per beam line / column / slab)
+def _stl(s):
+    """stirrup set label: 1-RB9 / 1-RB9 + crosstie (3 legs) / 2-RB9 (4 legs)"""
+    nl = s.get("nl", 2); sd = s.get("sd", 6)
+    return {3: "1-RB%d + ตัวรัด (3 ขา)" % sd, 4: "2-RB%d ซ้อน (4 ขา)" % sd}.get(nl, "1-RB%d" % sd)
 def _bar_xs(b, n, db, sd=0.6, c=None):
     c = MAT["cover"] if c is None else c
     x0 = -b / 2 + c + sd + db / 20.0; x1 = -x0
@@ -280,6 +301,10 @@ def _sec_one(ax, s, where, title):
     stc = "#d7191c" if where == "sup" else INK
     ax.add_patch(plt.Rectangle((-b / 2, 0), b, h, fc="#f2f2f2", ec=INK, lw=1.1))
     ax.add_patch(plt.Rectangle((-b / 2 + c, c), b - 2 * c, h - 2 * c, fc="none", ec=stc, lw=1.3))
+    if s.get("nl", 2) in (3, 4):                 # crosstie at the middle bar / inner hoop round the middle bars
+        xs_ = _bar_xs(b, max(min(top[0], bot[0]), s["nl"]), max(top[1], bot[1]))
+        if s["nl"] == 3: ax.plot([0, 0], [c, h - c], color=stc, lw=1.1)
+        else: ax.add_patch(plt.Rectangle((xs_[1] - 1.2, c + 0.4), xs_[-2] - xs_[1] + 2.4, h - 2 * c - 0.8, fc="none", ec=stc, lw=1.1))
     def row(y, n, db, col="#111"):
         for x in _bar_xs(b, n, db): ax.add_patch(plt.Circle((x, y), max(db / 20.0, 0.55), color=col))
     yb = c + sd + bot[1] / 20.0; yt = h - c - sd - top[1] / 20.0
@@ -296,7 +321,7 @@ def _sec_one(ax, s, where, title):
         return t + (" + %dDB%d" % l2 if l2[0] else "")
     st = s["stir"]; ss = st["s"] / 100 if isinstance(st, dict) else 0.15
     kx = b / 2 + 3
-    ax.text(kx, yt, txt(top, t2), fontsize=7.5, va="center"); ax.text(kx, h / 2, "SL-1RB%d @%s" % (s.get("sd", 6), fs_(ss)), fontsize=7.5, va="center")
+    ax.text(kx, yt, txt(top, t2), fontsize=7.5, va="center"); ax.text(kx, h / 2, "SL-%s @%s" % (_stl(s), fs_(ss)), fontsize=7.5, va="center")
     ax.text(kx, yb, txt(bot, b2), fontsize=7.5, va="center")
     # dims
     ax.annotate("", (-b / 2, h + 3), (b / 2, h + 3), arrowprops=dict(arrowstyle="<->", color=BLUE, lw=0.8))
@@ -325,7 +350,7 @@ def _flex(s, Mu, dd, bars):
     return dict(Mu=Mu, rb=rb, phiMn1=phiMn1, Ru=Ru, rho=rho, Mu1=Mu1, Mu2=Mu2, rreq=rreq, use=use, As2=As2, As=rreq * b * dd + As2)
 
 def _shear(s):
-    b, d = s["b"], s["d"]; Av = 2 * BAR_A[s.get("sd", 6)]; st = s["stir"]
+    b, d = s["b"], s["d"]; Av = s.get("nl", 2) * BAR_A[s.get("sd", 6)]; st = s["stir"]
     return dict(Vu=s["Vu"], phiVc=PHI_V * 0.53 * math.sqrt(fc) * b * d, p11=PHI_V * 1.1 * math.sqrt(fc) * b * d, p21=PHI_V * 2.1 * math.sqrt(fc) * b * d,
                 smax=min(d / 2, Av * fys / (3.5 * b)) / 100, suse=st["s"] / 100)
 
@@ -350,7 +375,7 @@ def torsion_table(sp):
         H.append("<tr><td class='l'>%s-%d%s</td><td>%s</td><td>%s</td><td colspan='7' class='l'>Tu ≤ φTth = φ·0.27√f'c·Acp²/pcp → ไม่ต้องออกแบบรับแรงบิด</td><td>%s</td></tr>" % (
             s_["line"], s_["span_no"], "*" if src_(s_) == "โครง 3 มิติ" else "", n0(s_["Tu"]), n0(s_["TD"]["phiTth"]), ok(True)))
     for s_ in tsp:
-        T = s_["TD"]; sd = s_.get("sd", 6); s_use = s_["stir"]["s"]; prov = 2 * BAR_A[sd] / s_use; Alp = tor_provided(s_)
+        T = s_["TD"]; sd = s_.get("sd", 6); s_use = s_["stir"]["s"]; prov = s_.get("nl", 2) * BAR_A[sd] / s_use; Alp = tor_provided(s_)
         okk = T["ok_sec"] and prov >= T["req"] - 1e-9 and s_use <= T["smax"] + 1e-9 and Alp >= T["Al"] - 1e-6 and (s_.get("tor", (0, 12))[0] > 0 or not T["side_needed"])
         H.append(("<tr><td class='l'>%s-%d" + ("*" if src_(s_) == "โครง 3 มิติ" else "") + "</td><td>%s</td><td>%s</td><td>%.1f ≤ %.1f</td><td>%.4f</td><td>%.4f</td><td>%.4f / %.4f</td><td>%.1f / %.1f</td><td>%.2f / %.2f</td><td>%s</td><td>%s</td></tr>") % (
             s_["line"], s_["span_no"], n0(s_["Tu"]), n0(T["phiTth"]), T["lhs"], T["rhs"], T["At_s"], T["Av_s"], T["req"], prov, min(T["s_req"], T["smax"]), s_use,
@@ -478,7 +503,7 @@ def _spans_sheet(sp, title_no, img, lid, mark):
     for a, b_, k, fm, g in [("Vu", "Maximum Shear", "Vu", n2, "kg."), ("φvVc", "φv0.53√f'c·bd", "phiVc", n2, "kg."),
                             ("φv1.1√f'c·bd", "", "p11", n2, "kg."), ("φv2.1√f'c·bd", "", "p21", n2, "kg."),
                             ("Maximum Stirrups Spacing (S_max)", "min(d/2, Av·fy/3.5b)", "smax", lambda v: "%.3f" % v, "m."),
-                            ("Using Stirrups Spacing (S_use)", "", "suse", lambda v: "1-RB%d @%s" % (sp[0].get("sd", 6), fs_(v)), "m.")]:
+                            ("Using Stirrups Spacing (S_use)", "", "suse", lambda v: "%s @%s" % (_stl(sp[0]), fs_(v)), "m.")]:
         def note(sh):
             if k == "smax": return "&lt;&lt; [Available]"
             if k == "suse": return ok(sh["suse"] <= sh["smax"] + 1e-6)
@@ -491,7 +516,7 @@ def _spans_sheet(sp, title_no, img, lid, mark):
         Ab, At = _As(s_["bot"], s_.get("bot2")), _As(s_["top"], s_.get("top2"))
         pb = cap_As(Ab, s_["b"], s_.get("dB", s_["d"])); pt = cap_As(At, s_["b"], s_.get("dT", s_["d"]))
         Mn_ = abs(min(s_["Mneg1"], s_["Mneg2"])); sh_ = _shear(s_)
-        phVn = sh_["phiVc"] + PHI_V * 2 * BAR_A[s_.get("sd", 6)] * fys * s_["d"] / s_["stir"]["s"]
+        phVn = sh_["phiVc"] + PHI_V * s_.get("nl", 2) * BAR_A[s_.get("sd", 6)] * fys * s_["d"] / s_["stir"]["s"]
         chk += [(s_, "Mu+ ≤ φMn", s_["Mpos"] <= pb + 1), (s_, "|Mu−| ≤ φMn", Mn_ <= pt + 1), (s_, "Vu ≤ φVn", s_["Vu"] <= phVn + 1),
                 (s_, "s ≤ s,max", sh_["suse"] <= sh_["smax"] + 1e-6),
                 (s_, "layer 2 ≤ เหล็กหลัก", split2(s_.get("top2"))[1] <= s_["top"][0] and split2(s_.get("bot2"))[1] <= s_["bot"][0])]
@@ -519,6 +544,14 @@ def _spans_sheet(sp, title_no, img, lid, mark):
     else:
         H.append(torsion_table(sp))
     H.append("<h3><u>Section Diagram</u></h3>" + img(sname, "40%" if mark else "46%"))
+    try:                                         # longitudinal elevation of the line holding the governing span (as the page's Design Reinforcement window)
+        import beamelev as _BE
+        _hl = max([z for z in sp if z["line"] == lid] or sp, key=lambda z: max(abs(z["Mpos"]), abs(min(z["Mneg1"], z["Mneg2"]))))["span_no"]
+        ef = "cs_elev_%s.png" % tag
+        _wr = _BE.line_fig(dict(globals()), lid, os.path.join(FG.OUT, ef), hl=_hl, title="รูปด้านเหล็กเสริมคาน%s แนว %s (ช่วงวิกฤต %s-%d)" % ((" " + mark) if mark else "", lid, lid, _hl))
+        H.append("<h3><u>Longitudinal Reinforcement</u></h3>" + img(ef, "%.0f%%" % (100 * (_wr or 1.0))) +
+                 "<p class='note' style='margin:0'>แดง = เหล็กหลักต่อเนื่อง (งอ 90° ที่ปลายไม่ต่อเนื่อง) · ส้ม = เหล็กเสริมชั้น 2 (บน L/%d จากศูนย์กลางที่รองรับ, ล่าง 3L/4 กลางช่วง) · เขียว = ปลอก · รูปตัด 1-1 / 3-3 = ริมคาน, 2-2 = กลางคาน (Section Diagram)</p>" % CUT_ALL)
+    except Exception as er: print("beam elevation %s:" % lid, er)
     return "\n".join(H)
 
 def slab_s1_html(title, img):
@@ -663,12 +696,18 @@ def stair_fig(dz, fname):
     bx.add_patch(plt.Polygon(poly, fc="#f2f2f2", ec=INK, lw=1))
     off = t / c * 0.45
     bx.plot([0.05, L - 0.05], [-off + 0.05 * H / L, H - off - 0.05 * H / L], color=RED, lw=1.3)
+    dt_ = dz.get("det") or {}
+    if dt_:                                          # top bars at both supports (L_top from the support), drawn near the top face
+        lt_ = min(dt_["L_top"] / c, L * 0.45); up_ = -t / c * 0.15
+        bx.plot([0, lt_ * c], [up_ + 0.0, up_ + lt_ * c * H / L], color="#1565c0", lw=1.1)
+        bx.plot([L - lt_ * c, L], [H + up_ - lt_ * c * H / L, H + up_], color="#1565c0", lw=1.1)
     for i in range(f["n"]): bx.plot(i * tr + tr * 0.5, (i + 0.5) * r - t / c * 0.2, "o", ms=2, color=RED)
-    bx.text(L * 0.55, H * 0.35, "ท้องบันได t = %.2f ม.\nDB12 @%.2f (หลัก)\nRB9 @0.20 (กันร้าว)" % (t, dz["s_main"]), fontsize=7, va="top")
+    bx.text(L * 0.55, H * 0.35, "ท้องบันได t = %.2f ม.\nDB%d @%.3f (ล่าง หลัก)\nDB%d @%.3f (บน ที่จุดรองรับ)\nRB9 @%.3f (กระจาย)" % (t, dt_.get("db", 12), dz["s_main"], dt_.get("tdb", 12), dt_.get("s_top", 0), dt_.get("s_dist", 0.20)), fontsize=7, va="top")
     bx.text(0, H + 0.08, "ลูกตั้ง %.3f ม. × %d  ลูกนอน %.2f ม." % (r, f["n"], tr), fontsize=7)
     bx.set_aspect("equal"); bx.axis("off"); bx.autoscale_view(); bx.set_title("Section ช่วงที่ 1", color="#1a7f37", fontsize=9, weight="bold")
     fig.tight_layout(); FG.save(fig, fname)
 
+_BA_ST = {10: 0.785, 12: 1.131, 16: 2.011, 20: 3.142}
 def stair_sheet_html(dz, title, img):
     import stairs as _SA
     g = dz["g"]; fname = "cs_stair_%s.png" % dz["id"]; stair_fig(dz, fname)
@@ -678,7 +717,7 @@ def stair_sheet_html(dz, title, img):
              "<tr><td class='l'>ระดับ ล่าง → บน</td><td></td><td>%+.2f → %+.2f (H = %.2f)</td><td>m.</td></tr>"
              "<tr><td class='l'>ลูกตั้ง × จำนวน ; ลูกนอน</td><td class='l f'>R ≤ 0.18 (กฎหมาย ≤ 0.20), T ≥ 0.22</td><td>%.3f × %d ; %.2f</td><td>m.</td></tr>"
              "<tr><td class='l'>กว้าง ; ช่วงพาดราบ L</td><td class='l f'>L = ช่วงลาด + ½ ชานพัก</td><td>%.2f ; %.2f</td><td>m.</td></tr>"
-             "<tr><td class='l'>ท้องบันได t</td><td class='l f'>≥ L/25, ≥ 0.12</td><td>%.2f</td><td>m.</td></tr>"
+             "<tr><td class='l'>ท้องบันได t</td><td class='l f'>≥ L/20·(0.4 + fy/7000) (ACI ตาราง 7.3.1.1), ≥ 0.12</td><td>%.2f</td><td>m.</td></tr>"
              "<tr><td class='l'>DL (ท้อง/cosθ + ขั้น/2 + SDL)</td><td class='l f'>2400(t/cosθ + R/2) + SDL</td><td>%s</td><td>kg/sq.m.</td></tr>"
              "<tr><td class='l'>LL</td><td></td><td>%s</td><td>kg/sq.m.</td></tr>"
              "<tr><td class='l'>wu</td><td class='l f'>%gDL + %gLL</td><td>%s</td><td>kg/sq.m.</td></tr></table>" % (
@@ -687,12 +726,39 @@ def stair_sheet_html(dz, title, img):
              "<tr><td class='l'>Mu</td><td class='l f'>wu·L²/8</td><td>%s</td><td></td><td>kg.-m.</td></tr>"
              "<tr><td class='l'>d ; Ru</td><td class='l f'>t − cover − db/2 ; Mu/φbd²</td><td>%.1f ; %.3f</td><td></td><td>cm. ; ksc.</td></tr>"
              "<tr><td class='l'>ρ ; As,req</td><td class='l f'>max(ρbd, 0.0018bt)</td><td>%.4f ; %.2f</td><td></td><td>sq.cm.</td></tr>"
-             "<tr><td class='l'>Using main bars</td><td class='l f'>DB12 @%.2f</td><td>%.2f</td><td class='l'>%s</td><td>sq.cm.</td></tr>"
+             "<tr><td class='l'>Using main bars</td><td class='l f'>DB%d @%.3f</td><td>%.2f</td><td class='l'>%s</td><td>sq.cm.</td></tr>"
              "<tr><td class='l'>φMn</td><td></td><td>%s</td><td class='l'>%s</td><td>kg.-m.</td></tr>"
-             "<tr><td class='l'>Distribution</td><td class='l f'>RB9 @0.20 + 1-RB9 ทุกขั้น</td><td>-</td><td></td><td>-</td></tr>"
+             "<tr><td class='l'>Top bars at supports</td><td class='l f'>Mu− = wu·L²/24 ; DB%d @%.3f ยาว max(ld, L/4) = %.2f ม.</td><td>%.2f ≥ %.2f</td><td class='l'>%s</td><td>sq.cm.</td></tr>"
+             "<tr><td class='l'>Distribution</td><td class='l f'>RB9 @%.3f ≥ 0.0020bt ; + 1-RB9 ทุกขั้น (จมูก)</td><td>%.2f ≥ %.2f</td><td class='l'>%s</td><td>sq.cm.</td></tr>"
              "<tr><td class='l'>Vu ≤ φVc</td><td class='l f'>wu·L/2 ; φ0.53√f'c·bd</td><td>%s ≤ %s</td><td class='l'>%s</td><td>kg.</td></tr></table>" % (
-                 n2(dz["Mu"]), dz["d"], dz["Rn"], dz["rho"], dz["As_req"], dz["s_main"], dz["As"], ok(dz["As"] >= dz["As_req"] - 1e-6), n2(dz["phiMn"]), ok(dz["phiMn"] >= dz["Mu"]),
+                 n2(dz["Mu"]), dz["d"], dz["Rn"], dz["rho"], dz["As_req"], dz["det"].get("db", 12), dz["s_main"], dz["As"], ok(dz["As"] >= dz["As_req"] - 1e-6), n2(dz["phiMn"]), ok(dz["phiMn"] >= dz["Mu"]),
+                 dz["det"].get("tdb", 12), dz["det"]["s_top"], dz["det"]["L_top"], _BA_ST[dz["det"].get("tdb", 12)] * 100 / (dz["det"]["s_top"] * 100), dz["det"]["As_top"],
+                 ok(_BA_ST[dz["det"].get("tdb", 12)] * 100 / (dz["det"]["s_top"] * 100) >= dz["det"]["As_top"] - 1e-6),
+                 dz["det"]["s_dist"], 0.636 * 100 / (dz["det"]["s_dist"] * 100), dz["det"]["As_dist"], ok(0.636 * 100 / (dz["det"]["s_dist"] * 100) >= dz["det"]["As_dist"] - 1e-6),
                  n0(dz["Vu"]), n0(dz["phiVc"]), ok(dz["Vu"] <= dz["phiVc"])))
     H.append("<p class='note' style='margin:2px 0'>จุดรองรับ: %s%s</p>" % (" ; ".join(dz["sup"]), (" — " + " ; ".join(dz["notes"])) if dz["notes"] else ""))
-    H.append("<h3><u>Plan &amp; Section Diagram</u></h3>" + img(fname, "92%"))
+    if dz["det"].get("user"):
+        H.append("<p class='note' style='margin:2px 0'>ค่าที่ผู้ใช้กำหนดบนหน้าโมเดล: %s</p>" % ", ".join("%s = %g" % (k, v) for k, v in dz["det"]["user"].items()))
+    if dz["det"].get("chk"):
+        _ng = [t_ for t_, o_ in dz["det"]["chk"] if not o_]
+        H.append("<p class='note' style='margin:2px 0'>ตรวจความหนา/ปริมาณ/ระยะเหล็ก %d รายการ: %s</p>" % (len(dz["det"]["chk"]),
+                 ok(True) + " ผ่านทั้งหมด" if not _ng else ok(False) + " " + " ; ".join(_ng)))
+    _ld = dz["det"].get("land")
+    if _ld:                           # landing beam (simply supported between the posts) and the two landing posts
+        B_, P_ = _ld["beam"], _ld["post"]
+        H.append("<h3><u>Landing Beam &amp; Posts</u></h3><table class='cs'><tr><th>รายการ</th><th>สูตร / ค่า</th><th>ค่า</th><th>ผล</th><th>หน่วย</th></tr>"
+                 "<tr><td class='l'>คานชานพัก b×h ; L</td><td class='l f'>วางบนเสาชานพัก 2 ต้น</td><td>%d×%d ; %.2f</td><td></td><td>cm. ; m.</td></tr>"
+                 "<tr><td class='l'>Mu ; φMn</td><td class='l f'>wu·L²/8 ; ล่าง %d-DB%d, บน 2-DB12</td><td>%s ; %s</td><td class='l'>%s</td><td>kg.-m.</td></tr>"
+                 "<tr><td class='l'>Vu ; φVn</td><td class='l f'>wu·L/2 ; ปลอก RB6@%.3f</td><td>%s ; %s</td><td class='l'>%s</td><td>kg.</td></tr>"
+                 "<tr><td class='l'>เสาชานพัก b×b ; H</td><td class='l f'>%d-DB%d, ปลอก RB6@0.15</td><td>%d×%d ; %.2f</td><td></td><td>cm. ; m.</td></tr>"
+                 "<tr><td class='l'>Pu ; Mc = δ·Pu·emin</td><td class='l f'>emin = 1.5 + 0.03h ซม., kLu/r %.0f, δ %.2f</td><td>%s ; %s</td><td></td><td>kg. ; kg.-m.</td></tr>"
+                 "<tr><td class='l'>Pu/φPn0 + Mc/φMn0 ≤ 1</td><td class='l f'>ตรวจแบบเส้นตรง (ปลอดภัย)</td><td>%.2f</td><td class='l'>%s</td><td></td></tr></table>" % (
+                     B_["b"], B_["h"], B_["L"], B_["n"], B_["db"], n0(B_["Mu"]), n0(B_["phiMn"]), ok(B_["phiMn"] >= B_["Mu"]),
+                     B_["s"], n0(B_["Vu"]), n0(B_["phiVn"]), ok(B_["Vu"] <= B_["phiVn"]),
+                     P_["n"], P_["db"], P_["b"], P_["b"], P_["H"], P_["lam"], P_["dlt"], n0(P_["Pu"]), n0(P_["Mc"]), P_["ratio"], ok(P_["ok"])))
+    H.append("<h3><u>Reinforcement Detailing</u></h3><ul class='note' style='margin:2px 0 2px 16px'>" + "".join("<li>%s</li>" % x for x in dz["det"]["txt"]) +
+             "<li>ระยะหุ้มคอนกรีต %.1f ซม. ; ต่อทาบเหล็กหลักห้ามทาบในช่วงกลางท้องบันได</li></ul>" % MAT.get("cover_slab", 2.0))
+    H.append("<h3><u>Plan &amp; Section Diagram</u></h3>" + img(fname, "88%"))
+    if dz["det"].get("fem"):          # analysis FEM: folded-plate shell moments / reactions
+        _fe = dz["det"]["fem"]; H = [h_.replace("<td class='l f'>wu·L²/8</td>", "<td class='l f'>FEM shell %d ชิ้น (Wood–Armer)</td>" % _fe["n"]).replace("Mu− = wu·L²/24", "Mu− = max(wu·L²/24, FEM)").replace("wu·L/2 ; φ0.53", "max(wu·L/2, FEM R/b) ; φ0.53") for h_ in H]
     return "\n".join(H)

@@ -53,7 +53,30 @@ def _condense(k, f, rel):
     return ks, fs, (r, c, kci, kcr)
 
 
-def solve(nodes, elems, supports, cases, diaph=None):
+# plate bending elements (analysis option FEM: floor slabs with the beams): 4-node rectangular Kirchhoff ACM plates (flatfem._elem)
+# lying in a horizontal plane ; plate dofs (w down, w,x, w,y) ↔ frame dofs: w = −uz, w,x = ry, w,y = −rx (right-hand rotations)
+_PMAP = ((2, -1.0), (4, 1.0), (3, -1.0))
+
+
+def _plate(pl):
+    from flatfem import _elem
+    A, Ku, fq, Db = _elem(pl["a"], pl["b"])
+    T = np.zeros((12, 24))
+    for k in range(4):
+        for j, (g, sgn) in enumerate(_PMAP): T[3 * k + j, 6 * k + g] = sgn
+    return dict(A=A, K=T.T @ (pl["D"] * Ku) @ T, fq=T.T @ fq, T=T, Db=Db, dof=[6 * n + i for n in pl["n"] for i in range(6)])
+
+
+def plate_moments(pl, pr, U):
+    """moments per unit width (kg·m/m, sagging +) at the 4 corners and the centre: rows [mx, my, mxy] ; mx bends in x (spans along x)"""
+    from flatfem import _Pk
+    c = pr["A"] @ (pr["T"] @ U[pr["dof"]]); out = []
+    for (x, y) in ((0, 0), (pl["a"], 0), (pl["a"], pl["b"]), (0, pl["b"]), (pl["a"] / 2, pl["b"] / 2)):
+        out.append(-pl["D"] * (pr["Db"] @ (_Pk(x, y) @ c)))
+    return np.array(out)
+
+
+def solve(nodes, elems, supports, cases, diaph=None, plates=None):
     """nodes: [(x, y, z)] ; elems: [dict(n1, n2, E, G, A, Iy, Iz, J, rel=[local dof idx released], Asy, Asz optional)] ;
     supports: {node: [6 bools fixed]} ; cases: {name: dict(nodal={node: [6]}, elem={ei: (wx, wy, wz) global})} ;
     diaph: [dict(m=master node, s=[slave nodes])] rigid floor diaphragms (master–slave): ux_s = ux_m − θ(y_s − y_m), uy_s = uy_m + θ(x_s − x_m), rz_s = θ"""
@@ -69,6 +92,12 @@ def solve(nodes, elems, supports, cases, diaph=None):
             for b in range(12):
                 if kg[a, b] != 0.0: rows.append(dof[a]); cols_.append(dof[b]); vals.append(kg[a, b])
         pre.append(dict(L=L, R=R, T=T, k=k, rec=rec, dof=dof))
+    ppre = []
+    for pl in (plates or []):                                       # slab plates (n = 4 corner nodes: (x0,y0) (x1,y0) (x1,y1) (x0,y1))
+        pr = _plate(pl); ppre.append(pr); kg = pr["K"]; dof = pr["dof"]
+        for a in range(24):
+            for b in range(24):
+                if kg[a, b] != 0.0: rows.append(dof[a]); cols_.append(dof[b]); vals.append(kg[a, b])
     K0 = sp.csr_matrix((vals, (rows, cols_)), shape=(nd, nd))
     # rigid diaphragms: U = Tm · U' (slave ux, uy, rz written through the master's) ; K' = Tmᵀ K Tm, F' = Tmᵀ F
     Tm = None; dep = np.zeros(nd, bool)
@@ -105,6 +134,8 @@ def solve(nodes, elems, supports, cases, diaph=None):
             pr = pre[ei]; wl = pr["R"] @ np.asarray(wg, float); fe = _fef(wl, pr["L"])
             _, fs, _ = _condense(pr["k"], fe, elems[ei].get("rel") or [])
             F[pr["dof"]] += pr["T"].T @ fs; fe_loc[ei] = (fe, wl)
+        for pi, q in (cs.get("plate") or {}).items():                # pressure q (kg/m², down +) on plate pi
+            F[ppre[pi]["dof"]] += q * ppre[pi]["fq"]
         Fr = (Tm.T @ F) if Tm is not None else F
         U = np.zeros(nd); U[free] = lu.solve(Fr[free])
         if Tm is not None: U = Tm @ U
@@ -121,5 +152,6 @@ def solve(nodes, elems, supports, cases, diaph=None):
             res.append(dict(N=f[0], T=-f[3], M0=M0, M1=M1, Mm=Mm, Mz0=Mz0, Mz1=Mz1, V0=f[2], f=f, d=d))
         Rv = K0 @ U - F                                            # support reactions (global) at the held dofs
         rn = sorted(int(n) for n, v in supports.items() if any(v))
-        out[name] = dict(U=U, el=res, R={n: [float(Rv[6 * n + i]) if supports[n][i] else 0.0 for i in range(6)] for n in rn})
+        out[name] = dict(U=U, el=res, R={n: [float(Rv[6 * n + i]) if supports[n][i] else 0.0 for i in range(6)] for n in rn},
+                         pl=[plate_moments(pl, ppre[pi], U) for pi, pl in enumerate(plates or [])])
     return out

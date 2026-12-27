@@ -42,6 +42,7 @@ if ($LASTEXITCODE) {
 # 2) program files
 Copy-Item -Recurse (Join-Path $Root "app") (Join-Path $Dist "app")
 Copy-Item -Recurse (Join-Path $Root "core") (Join-Path $Dist "core")
+if (Test-Path (Join-Path $Root "examples")) { Copy-Item -Recurse (Join-Path $Root "examples") (Join-Path $Dist "examples") }   # computed example projects
 Copy-Item (Join-Path $Root "VERSION") $Dist
 Copy-Item (Join-Path $Root "README_TH.txt") $Dist -ErrorAction SilentlyContinue
 Get-ChildItem $Dist -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
@@ -85,6 +86,15 @@ if (-not $NoSmoke) {
          -RedirectStandardOutput "$Work\srv.out" -RedirectStandardError "$Work\srv.err"
   Start-Sleep 4
   Invoke-RestMethod "http://127.0.0.1:8799/api/info" | ConvertTo-Json | Write-Host
+  $ex = @(Invoke-RestMethod "http://127.0.0.1:8799/api/projects") | Where-Object { $_.example }      # example added on first launch, opens without a run
+  if (Test-Path (Join-Path $Root "examples")) {
+    if (-not $ex -or -not $ex[0].has_model) { throw "smoke test: example project missing" }
+    $pg = Invoke-WebRequest "http://127.0.0.1:8799/p/$($ex[0].id)/" -UseBasicParsing; if ($pg.Content -notmatch "shim.js") { throw "smoke test: example page" }
+    Invoke-RestMethod -Uri "http://127.0.0.1:8799/p/$($ex[0].id)/run" -Method Post -Body '{"mode":"fast"}' | Out-Null
+    for ($i = 0; $i -lt 60; $i++) { Start-Sleep 5; $j = Invoke-RestMethod "http://127.0.0.1:8799/api/projects/$($ex[0].id)/job"; if ($j.state -ne "running") { break } }
+    if ($j.state -ne "done") { Write-Host $j.error; throw "smoke test: example fast run failed" }
+    Write-Host "example project OK"
+  }
   $r = Invoke-RestMethod -Uri "http://127.0.0.1:8799/api/projects" -Method Post -Form @{ name = "smoke"; mode = "single"; full = "1"; files = Get-Item "$Work\sample.dxf" }
   $id = $r.id; $ok = $false
   for ($i = 0; $i -lt 120; $i++) {

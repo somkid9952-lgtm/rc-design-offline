@@ -27,6 +27,21 @@ STEEL_ON = bool(SCOPE_ROOF) and ROOF_EDIT.get("type") not in ("flat", "none")   
 FLAT_BOOK = bool(FLAT and FLAT.get("panels"))
 def page(cls="page"): P('<div class="%s">' % cls)
 def endp(): P("</div>")
+def LAT_B(wrap=False): P("<!--LATBW-->" if wrap else "<!--LATB-->")        # wind / seismic pages, copied into Wind_Seismic_Calculation_Report.pdf
+def LAT_E(): P("<!--LATE-->")
+def story_block(kind, no):
+    """storey forces drawn on the building + table by level (same numbers as the 3D page “แรงเข้าแต่ละชั้น”)"""
+    L_ = lat_story_levels(kind)
+    if not L_: return ""
+    f_ = "lat3d_%s.png" % kind
+    return ("<h3>%s %s</h3>" % (no, "แรงแผ่นดินไหวเข้าแต่ละชั้น" if kind == "E" else "แรงลมเข้าแต่ละชั้น")
+            + (img(f_, "100%") if os.path.exists(os.path.join(FIG, f_)) else "")
+            + "<table class='cs'><tr><th class='l'>ระดับ</th><th>z (ม.)</th><th>Fx (กก.)</th><th>Fy (กก.)</th><th>Vx ชั้น (กก.)</th><th>Vy ชั้น (กก.)</th></tr>"
+            + "".join("<tr><td class='l'>%s</td><td>%.2f</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (nm_, z_, n0(Fx), n0(Fy), n0(Vx), n0(Vy)) for n_, nm_, z_, Fx, Fy, Vx, Vy in reversed(L_))
+            + "<tr><th class='l' colspan='2'>รวม (แรงเฉือนที่ฐาน)</th><th>%s</th><th>%s</th><th>%s</th><th>%s</th></tr></table>" % (n0(sum(r[3] for r in L_)), n0(sum(r[4] for r in L_)), n0(L_[0][5]), n0(L_[0][6]))
+            + "<p class='note'>F = แรงที่ใส่ที่ระดับนั้น (%s) ; V = แรงเฉือนในชั้นใต้ระดับนั้น = ผลรวม F ตั้งแต่ระดับนั้นขึ้นไป ; ไม่คูณ factor (ออกแบบใช้ %s)</p>" % (
+                "Fx = Cvx·V, Cvx = wx·hx^k / Σwi·hi^k" if kind == "E" and len(L_) > 1 else ("แรงเฉือนชั้นทั้งหมดที่หลังคา" if kind == "E" else "แรงลมบนผนังและหลังคาแบ่งตามความสูง"),
+                " ; ".join(cb[3] for cb in CODE["E_combos" if kind == "E" else "W_combos"])))
 fc, fy, fys = MAT["fc"], MAT["fy"], MAT["fys"]
 for _k in ("project", "owner", "engineer", "license", "location"):
     if not META[_k]: META[_k] = "................................"
@@ -80,7 +95,7 @@ page()
 P("<h1>สรุปผลการตรวจสอบ</h1>")
 _CHK = ["คาน ค.ส.ล. (ดัด เฉือน บิด แอ่นตัว รายละเอียดเหล็ก%s)" % (" ความเหนียว" if SEIS_DET.get("on") else ""), "คานเหล็กรูปพรรณ", "เสาและตอม่อ (P-M สองแกน ความชะลูด กรณีแรงด้านข้าง/แรงยก)",
         "ฐานราก (กำลัง รายละเอียด แรงด้านข้าง)", ("โครงหลังคาเหล็ก แรงยก%s จุดต่อ" % (" ค้ำยัน" if ROOF_BRACE.get("on") else "")) if STEEL.get("rafter") else "", "ผนังรับลม" if WALLW.get("on") else "", "โครงข้อแข็ง 3 มิติ" if FRAME3D.get("on") else "",
-        "พื้นยื่น" if CSLABS else "", "บันได" if STAIR_DES else "", "พื้น S1" if (SLAB_RES or {}).get("S1") else "", "Flat slab" if (FLAT and FLAT.get("panels")) else "",
+        "พื้นยื่น" if CSLABS else "", "บันได" if STAIR_DES else "", "สระว่ายน้ำ (ACI 350)" if POOLS else "", "พื้น S1" if (SLAB_RES or {}).get("S1") else "", "Flat slab" if (FLAT and FLAT.get("panels")) else "",
         "ระบบโครงสร้างและการเคลื่อนตัว (แผ่นดินไหว/ลม)" if (SEISR.get("on") or WINDR.get("on")) else ""]
 P("<p>รายการที่ตรวจ: " + " · ".join(x for x in _CHK if x) + "</p>")
 if NG_ALL:
@@ -182,6 +197,13 @@ P("<table><tr><th>ประเภทการใช้งาน</th><th>LL (ก�
   "<tr><td class='l'>ที่จอดรถโดยสารและรถบรรทุกเปล่า</td><td>800</td></tr></table>")
 P("<p class='note'>สรุป: LL พื้น 200 กก./ตร.ม. และ LL หลังคา 50 กก./ตร.ม. ที่ใช้ออกแบบ ≥ ค่าขั้นต่ำตามกฎหมายสำหรับบ้านพักอาศัย (200 / 50) จึงใช้ได้ "
   "บันไดใช้ 300 กก./ตร.ม. (สูงกว่าค่าขั้นต่ำ เผื่อความปลอดภัย) ; กฎกระทรวง พ.ศ. 2566 ใช้บังคับแทนกฎกระทรวงฉบับที่ 6 (พ.ศ. 2527) ซึ่งถูกยกเลิกแล้ว</p>")
+P("<p class='note'><b>วิธีวิเคราะห์โครงสร้าง: %s</b></p>" % (
+  "FEM — พื้นหล่อในที่สองทาง %d แผ่น%s เป็น plate element (Kirchhoff ACM 4 จุดต่อ ชิ้น ≤ 0.50 ม., ความแข็ง %s) ต่อร่วมกับคาน/เสาในโครงข้อแข็ง 3 มิติ ; "
+  "น้ำหนักพื้นเข้าคานตามความแข็งจริงของพื้นและคาน (ไม่ใช้พื้นที่รับน้ำหนัก 45°) ; คานออกแบบจากโครง 3 มิติล้วน (ไม่ใช้ค่าต่ำสุดปลายคาน ACI 6.5.2) ; พื้นออกแบบจากโมเมนต์ Wood–Armer ; "
+  "บันไดวิเคราะห์แยกเป็นแผ่นพับ shell (ท้องบันได + ชานพักต่อเนื่อง) ได้โมเมนต์และแรงปฏิกิริยาลงคาน/เสาชานพัก ; ขอบพื้นที่วางบนผนังรับแรงเฉือน/ปล่องลิฟต์รองรับด้วยผนัง ; พื้นสำเร็จรูป/พื้นวางบนดิน ยังถ่ายน้ำหนักแบบพื้นที่รับน้ำหนัก ; การแอ่นตัวของคานและแรงลงเสาสำหรับฐานรากยังคำนวณจากการถ่ายน้ำหนักแบบพื้นที่รับน้ำหนัก (ผลรวมเท่ากัน)" % (
+      len(SLAB_FEM), (" (ทุกชั้นของผังชั้นซ้ำ ใช้ค่าสูงสุดของทุกชั้น)" if (NSTORY > 1 and not EXPL) else ""), "Ig" if FRAME_IG == "gross" else "0.25Ig (ACI 6.6.3.1.1)")
+  if FEM_ON else ("Frame + Coefficient — โครงข้อแข็ง 3 มิติ (Direct Stiffness) + พื้นวิธีสัมประสิทธิ์ ACI/วสท. วิธีที่ 2 + ถ่ายน้ำหนักพื้นแบบพื้นที่รับน้ำหนัก 45°"
+                  )))
 P("<h2>1.6 ขั้นตอนการวิเคราะห์</h2><ol class='note'>"
   "<li>ถ่ายน้ำหนักพื้นสำเร็จรูป (One-way) ลงคานที่รองรับปลายแผ่น: w = q·L/2; พื้นสองทาง S1 แบ่งน้ำหนักด้วยเส้น 45° — ด้านสั้นรับสามเหลี่ยม ด้านยาวรับคางหมู ใส่ตามรูปจริงแบบขั้นบันได 10 ช่วง (โมเมนต์เท่าน้ำหนักเทียบเท่า qS/3, (qS/3)(3−m²)/2 ; แรงปฏิกิริยาถูกต้อง รวม = q·S·L)</li>"
   "<li>คานรองวิเคราะห์ก่อน แล้วถ่ายแรงปฏิกิริยาเป็นแรงจุดลงคานหลัก</li>"
@@ -209,7 +231,13 @@ for sid, lid, a, b, wD, wL in SLAB_TO_BEAM:
 P("</table>")
 endp()
 page()
-P("<h2>2.3.1 ทิศทางการถ่ายน้ำหนักพื้นลงคาน — ทางเดียว / สองทาง (อ้างอิงสัญลักษณ์พื้นในแบบโครงสร้าง)</h2>")
+import json as _json
+try: _LVV = _json.load(open(os.path.join(FIG, "lv_views.json"), encoding="utf-8"))
+except Exception: _LVV = dict(views=[], roof7=[], fig6=[], roof=None)
+_VW = _LVV.get("views") or []
+_MULTI = len(_VW) > 1
+def _vlab(v): return "%s +%.2f" % (v["name"], v["z"])
+P("<h2>2.3.1 ทิศทางการถ่ายน้ำหนักพื้นลงคาน — ทางเดียว / สองทาง (อ้างอิงสัญลักษณ์พื้นในแบบโครงสร้าง)%s</h2>" % ((" — " + _vlab(_VW[0])) if _MULTI else ""))
 P(img("slab_transfer.png", "88%"))
 P("<table><tr><th>พื้น</th><th class='l'>สัญลักษณ์ในแบบ</th><th>ขนาด (ม.)</th><th>m = S/L</th><th>การถ่ายน้ำหนัก</th><th class='l'>คานที่รับ</th></tr>")
 for z in SLABS:
@@ -224,6 +252,11 @@ for z in SLABS:
 P("</table><p class='note'>PS ในแบบโครงสร้างมีลูกศรสองหัวแสดงทิศทางการวางแผ่นพื้น → ถ่ายน้ำหนักทางเดียวลงคาน 2 ด้านที่ปลายแผ่น ; S1 ไม่มีลูกศร (พื้นหล่อในที่) จึงจำแนกจาก m = S/L "
   "(m ≥ 0.5 สองทาง ด้านสั้นรับสามเหลี่ยม (สูงสุด qS/2, เฉลี่ย qS/4) ด้านยาวรับคางหมู (เฉลี่ย qS/4·(2−m)) ใส่เป็นน้ำหนักขั้นบันได 10 ช่วงตามรูปจริง — โมเมนต์เท่าค่าเทียบเท่า qS/3, qS/3·(3−m²)/2 และแรงปฏิกิริยารวมเท่า q·S·L ; m < 0.5 ทางเดียว qS/2)</p>")
 endp()
+for _i, _v in enumerate(_VW[1:]):                         # multi-storey: load path of every upper floor
+    _f = _v["figs"].get("slab_transfer.png")
+    if not (_f and os.path.exists(os.path.join(FIG, _f))): continue
+    page(); P("<h2>2.3.1.%d ทิศทางการถ่ายน้ำหนักพื้นลงคาน — %s%s</h2>" % (_i + 1, _vlab(_v), (" (ชั้น %s ใช้ผังเดียวกัน)" % ", ".join(map(str, _v["floors"]))) if len(_v["floors"]) > 1 else ""))
+    P(img(_f, "92%", maxh="225mm")); endp()
 page()
 if not STEEL_ON:
     P("<h2>2.4 น้ำหนักหลังคา</h2><div class='calc'>%s</div>" % (
@@ -260,33 +293,44 @@ P("</table>")
 endp()
 
 # ---------------------------------------------------------------- 3 FIGURES
-figs = [("fig1_wall.png", "รูปที่ 1 แปลนคาน 2 มิติ แสดงแรงกระทำจากผนัง (กก./ม.)"),
-        ("fig2_slabD.png", "รูปที่ 2 แปลนคาน 2 มิติ แสดงแรงกระทำจากพื้น กรณี SDL + DL + Self-weight"),
-        ("fig3_slabL.png", "รูปที่ 3 แปลนคาน 2 มิติ แสดงแรงกระทำจากพื้น กรณี LL"),
-        ("fig4_roof.png", "รูปที่ 4 แปลนหลังคา 2 มิติ แสดงแรงกระทำ DL และ LL บนคานหลังคา ค.ส.ล. และแรงจุดจากดั้ง/โครงขื่อ"),
-        ("fig5_combo.png", "รูปที่ 5 การรวมแรงทั้งหมดกระทำกับคานคอดิน แปลน 2 มิติ (บน: DL+LL, ล่าง: @FCT2@)"),
-        ("fig6_column.png", "รูปที่ 6 แปลนน้ำหนักลงเสา 2 มิติ (Pu และ Mu ของเสา/ตอม่อทุกต้น)"),
-]
-import json as _json
-for _f7 in _json.load(open(os.path.join(FIG, "fig7_list.json"))):
-    _lv = "คานคอดิน +%.2f" % GEO["floor_top"] if "floor" in _f7 else "คานหลังคา +%.2f" % (GEO["z_roof"])
-    figs.append((_f7, "รูปที่ 7%s แผนภาพ%s %s (แปลน 2 มิติ, @FCT2@)" % (_f7[4], "โมเมนต์ดัด (BMD)" if "bmd" in _f7 else "แรงเฉือน (SFD)", _lv)))
-if not STEEL_ON: figs = [f_ for f_ in figs if f_[0] != "fig4_roof.png"]
+_C3 = {"fig1_wall.png": "แปลนคาน 2 มิติ แสดงแรงกระทำจากผนัง (กก./ม.)", "fig2_slabD.png": "แปลนคาน 2 มิติ แสดงแรงกระทำจากพื้น กรณี SDL + DL + Self-weight",
+       "fig3_slabL.png": "แปลนคาน 2 มิติ แสดงแรงกระทำจากพื้น กรณี LL", "fig5_combo.png": "การรวมแรงทั้งหมดกระทำกับคาน แปลน 2 มิติ (บน: DL+LL, ล่าง: @FCT2@)"}
+figs = []
+_vws = _VW or [dict(name="คานคอดิน", z=GEO["floor_top"], floors=[1], figs={k_: k_ for k_ in _C3}, fig7=[])]
+for _n, _k in enumerate(("fig1_wall.png", "fig2_slabD.png", "fig3_slabL.png")):
+    for _v in _vws:
+        _f = _v["figs"].get(_k, _k)
+        if os.path.exists(os.path.join(FIG, _f)): figs.append((_f, "รูปที่ %d%s %s — %s" % (_n + 1, ("." + str(_vws.index(_v) + 1)) if _MULTI else "", _C3[_k], _vlab(_v) if _VW else "คานคอดิน")))
+if STEEL_ON: figs.append(("fig4_roof.png", "รูปที่ 4 แปลนหลังคา 2 มิติ แสดงแรงกระทำ DL และ LL บนคานหลังคา ค.ส.ล. และแรงจุดจากดั้ง/โครงขื่อ"))
+for _v in _vws:
+    _f = _v["figs"].get("fig5_combo.png", "fig5_combo.png")
+    if os.path.exists(os.path.join(FIG, _f)): figs.append((_f, "รูปที่ 5%s %s — %s" % (("." + str(_vws.index(_v) + 1)) if _MULTI else "", _C3["fig5_combo.png"], _vlab(_v) if _VW else "คานคอดิน")))
+figs.append(("fig6_column.png", "รูปที่ 6 แปลนน้ำหนักลงเสา 2 มิติ (Pu และ Mu ของเสา/ตอม่อทุกต้น)%s" % (" — เสาชั้น 1 / ตอม่อ" if _LVV.get("fig6") else "")))
+for _j, (_f, _st) in enumerate(_LVV.get("fig6") or []):
+    if os.path.exists(os.path.join(FIG, _f)): figs.append((_f, "รูปที่ 6.%d แปลนน้ำหนักลงเสาชั้น %d (Pu และ ratio)" % (_j + 1, _st)))
+_f7 = [x for _v in _vws for x in (_v.get("fig7") or [])] + list(_LVV.get("roof7") or [])
+if not _f7: _f7 = [(x, "คานคอดิน +%.2f" % GEO["floor_top"] if "floor" in x else "คานหลังคา +%.2f" % GEO["z_roof"]) for x in _json.load(open(os.path.join(FIG, "fig7_list.json")))]
+for _j, (_f, _lv) in enumerate(_f7):
+    if os.path.exists(os.path.join(FIG, _f)):
+        figs.append((_f, "รูปที่ 7.%d แผนภาพ%s %s (แปลน 2 มิติ, @FCT2@)" % (_j + 1, "โมเมนต์ดัด (BMD)" if "bmd" in _f else "แรงเฉือน (SFD)", _lv)))
 for i, (f, cap) in enumerate(figs):
     page()
     if i == 0: P("<h1>3. การวิเคราะห์โครงสร้างและแผนภาพ 2 มิติ</h1>")
     P("<h3>%s</h3>" % cap)
-    P(img(f, h="222mm") if f == "fig5_combo.png" else img(f, "100%", maxh="225mm"))
+    P(img(f, h="222mm") if f.startswith("fig5_combo") else img(f, "100%", maxh="225mm"))
     endp()
 
 if FRAME3D.get("on"):                                   # whole-building 3D frame check
     FR = FRAME3D; page()
     P("<h2>3.1 ตรวจสอบด้วยโครงข้อแข็ง 3 มิติ (ทั้งอาคาร)</h2>")
-    P("<div class='calc'>แบบจำลอง: %d จุดต่อ %d ชิ้นส่วน (6 องศาอิสระต่อจุด) — คาน ค.ส.ล. EI = 0.35EcIg, เสาและตอม่อ 0.70EcIg, GJ = 0.15GcJ (หน้าตัดแตกร้าว) ; คานเหล็กใช้ Es·Ix และไม่ถ่ายโมเมนต์เข้าเสา ; คานโค้งเป็นชิ้นตรงย่อยตามแนวโค้ง ; ฐานยึดแน่นที่หลังฐานราก\n"
+    P("<div class='calc'>แบบจำลอง: %d จุดต่อ %d ชิ้นส่วน (6 องศาอิสระต่อจุด) — %s, GJ = 0.15GcJ ; คานเหล็กใช้ Es·Ix และไม่ถ่ายโมเมนต์เข้าเสา ; คานโค้งเป็นชิ้นตรงย่อยตามแนวโค้ง ; ฐานยึดแน่นที่หลังฐานราก\n"
       "น้ำหนัก: ชุดเดียวกับการวิเคราะห์คานทีละแนว (DL, LL) + น้ำหนักเสา + น้ำหนักจุดหัวเสา ; แรงจากคานรองถ่ายผ่านจุดต่อจริง (ไม่ใส่ซ้ำ)%s\n"
       "กรณีรวมแรง: %s ; ไม่สลับ LL รายช่วง (การวิเคราะห์ทีละแนวครอบคลุมกรณีนั้นแล้ว)\n"
-      "ใช้เป็นการตรวจสอบ: เทียบโมเมนต์จากโครงข้อแข็งกับกำลัง φMn ของเหล็กที่ออกแบบไว้ และตรวจ P-M ของเสา/ตอม่อด้วย P, Mx, My จากโครงข้อแข็ง (ความชะลูดตามวิธีเดิม)</div>" % (
-        FR["nn"], FR["ne"], (" ; แรงด้านข้าง " + ", ".join(FR["lateral"]) + " ที่หัวเสา") if FR["lateral"] else "", " · ".join(FR["combos"])))
+      "ใช้ออกแบบคาน: โมเมนต์ปลายคานทั้งสองด้านที่จุดรองรับ (รวมปลายริมที่หล่อติดเสา) โมเมนต์บวกกลางช่วง และแรงเฉือน จากโครงข้อแข็ง ส่งกลับไปออกแบบเหล็กคาน (mom3d.json, วนจนผลนิ่ง) "
+      "รวมกับการวิเคราะห์ทีละแนว (LL สลับช่วง) แบบเลือกค่าวิกฤต ; ปลายริมไม่น้อยกว่า wu·Ln²/16 (หล่อติดเสา) หรือ wu·Ln²/24 (วางบนคานขอบ) ตาม ACI 318-19 6.5.2\n"
+      "ใช้ตรวจสอบ: เทียบโมเมนต์จากโครงข้อแข็งกับกำลัง φMn ของเหล็กที่ออกแบบไว้ และตรวจ P-M ของเสา/ตอม่อด้วย P, Mx, My จากโครงข้อแข็ง (ความชะลูดตามวิธีเดิม)</div>" % (
+        FR["nn"], FR["ne"], ("ความแข็งหน้าตัดเต็ม (Ig) ทุกชิ้น — ตามที่ผู้ใช้เลือก (เทียบโปรแกรมวิเคราะห์ที่ไม่ลดความแข็ง ที่ไม่ตั้ง stiffness modifier)" if FRAME_IG == "gross"
+                              else "หน้าตัดแตกร้าวตาม ACI 318-19 6.6.3.1.1: คาน ค.ส.ล. EI = 0.35EcIg, เสา ตอม่อ และผนัง 0.70EcIg"), (" ; แรงด้านข้าง " + ", ".join(FR["lateral"]) + " ที่หัวเสา") if FR["lateral"] else "", " · ".join(FR["combos"])))
     P("<table><tr><th>เสา/ตอม่อ</th><th>Pu 3D / ทีละแนว (กก.)</th><th>Mux / Muy 3D (กก.-ม.)</th><th>Mu ทีละแนว (กก.-ม.)</th><th>Mc (กก.-ม.)</th><th>อัตราส่วน 3D / ทีละแนว</th><th>กรณี</th><th>ผล</th></tr>")
     for c_ in sorted(FR["cols"], key=lambda q: -q["r"]):
         P("<tr><td>%s %s</td><td>%s / %s</td><td>%s / %s</td><td>%s</td><td>%s</td><td>%.2f / %.2f</td><td class='l'><small>%s</small></td><td>%s</td></tr>" % (
@@ -318,7 +362,7 @@ if FRAME3D.get("on"):                                   # whole-building 3D fram
 import calcsheets as CS
 # ---------------------------------------------------------------- 4 SLABS
 S1 = SLAB_RES["S1"]; PS = SLAB_RES["PS"]
-_SK = set(z["kind"] for z in SLABS)                     # only the slab types that exist in the model
+_SK = set(z["kind"] for z in SLABS if not z.get("pool"))                     # only the slab types that exist in the model
 _s4 = [0]
 def _n4(): _s4[0] += 1; return "4.%d" % _s4[0]
 _h4 = "<h1>4. รายการคำนวณพื้น</h1>"
@@ -339,16 +383,20 @@ for _k, _sd in enumerate(STAIR_DES):
     page(); P(_h4); _h4 = ""; P(CS.stair_sheet_html(_sd, _n4(), img)); endp()
 for _k, _cs in enumerate(CSLABS):
     page(); P(_h4); _h4 = ""; P(CS.cs_sheet_html(_cs, _n4(), img)); endp()
+import poolsheet as _PS
+for _pr in POOLS:                                           # swimming pools (ACI 350 / 350.3)
+    for _j, _html in enumerate(_PS.pool_html(_pr, _n4(), img)):
+        page(); P(_h4); _h4 = ""; P(_html); endp()
 # ---------------------------------------------------------------- 5 BEAMS
 page()
 P("<h1>5. รายการคำนวณคาน</h1><h2>5.1 ตารางสรุปการออกแบบคานทุกช่วง (เบอร์คานตามแบบ)</h2>")
 P("<table><tr><th>แนว-ช่วง</th><th>L (ม.)</th><th>b x h</th><th>Mu+ (กก.-ม.)</th><th>Mu− (กก.-ม.)</th><th>Vu (กก.)</th><th>เหล็กบน</th><th>เหล็กล่าง</th><th>ปลอก</th><th>เบอร์</th></tr>")
 for s in BEAM_SPANS:
-    P("<tr><td>%s-%d</td><td>%.2f</td><td>%dx%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>RB%d@%.3f</td><td><b>%s</b></td></tr>" % (
+    P("<tr><td>%s-%d</td><td>%.2f</td><td>%dx%d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>RB%d@%.3f%s</td><td><b>%s</b></td></tr>" % (
         s["line"], s["span_no"], s["L"], s["b"], s["h"], n0(s["Mpos"]), n0(min(s["Mneg1"], s["Mneg2"])), n0(s["Vu"]),
         bars(s["top"]) + (" + %d-DB%d (L/%d)" % (s["top2"][0], s["top2"][1], s.get("cut", 4)) if s["top2"][0] else ""),
         bars(s["bot"]) + (" + %d-DB%d (3L/4)" % s["bot2"] if s["bot2"][0] else ""),
-        s.get("sd", 6), s["stir"]["s"] / 100, s["group"] + ((" · Tu %s%s" % (n0(s["Tu"]), (" · ข้าง %d-DB%d" % tuple(s["tor"])) if s.get("tor", (0, 12))[0] else "")) if s.get("Tu", 0) > 0 else "") + ("" if s.get("tor_ok", True) else " <span class='ng'>แรงบิด NG</span>")))
+        s.get("sd", 6), s["stir"]["s"] / 100, {3: " (3 ขา)", 4: " (2 ปลอก 4 ขา)"}.get(s.get("nl", 2), "") + ((" ริม L/4 · กลาง @%.3f" % (s["stir"]["s2"] / 100)) if s["stir"].get("s2") else ""), s["group"] + ((" · Tu %s%s" % (n0(s["Tu"]), (" · ข้าง %d-DB%d" % tuple(s["tor"])) if s.get("tor", (0, 12))[0] else "")) if s.get("Tu", 0) > 0 else "") + ("" if s.get("tor_ok", True) else " <span class='ng'>แรงบิด NG</span>")))
 P("</table>")
 P("<p class='note'>คานคอดินชั้น 1 (+%.2f) ใช้เบอร์ตามแปลนโครงสร้าง (%s) โดยเหล็กเสริมของแต่ละเบอร์ใช้ค่าที่มากที่สุดของทุกช่วงที่ใช้เบอร์นั้น%s</p>" % (
     GEO["floor_top"], ", ".join(sorted(g_ for g_ in GROUP_INFO if not g_.startswith("RB"))) or "-",
@@ -482,14 +530,17 @@ for t, sec in COL_TYPES.items():
 for t in sorted({c["ptype"] for c in COLUMNS if c.get("ped_edited") and not c.get("planted")}, key=lambda x: (len(x), x)):
     cs_ = [c for c in COLUMNS if c["ptype"] == t and c.get("ped_edited")]; ps_ = cs_[0]["psec"]
     P("<tr><td>%s</td><td>ตอม่อ</td><td>%dx%d ซม.</td><td>%d-DB%d</td><td>%s</td><td>%s</td></tr>" % (t, ps_["b"], ps_["h"], ps_["n"], ps_["db"], cs_[0]["ptie_str"], ", ".join(c["id"] for c in cs_)))
-P("</table><div class='calc'>ความชะลูด: k = 1.0 (โครงยึดรั้งด้วยผนังก่อ), r = 0.3h ; klu/r > 34 → ขยายโมเมนต์ δns = Cm/(1 − Pu/0.75Pc), Cm = 1.0\n"
+P("</table><div class='calc'>" + ("ความชะลูด (ออกแบบเสาให้เล็กที่สุด, ACI 318 6.2.5 / 6.6.4): โครงยึดรั้ง k จาก alignment chart แยกแต่ละทิศ Ψ = Σ(0.70EIc/lc) ÷ Σ(0.35EIb/lb) ;\n"
+  "k = (3ΨAΨB + 1.4(ΨA+ΨB) + 0.64)/(3ΨAΨB + 2(ΨA+ΨB) + 1.28), 0.5 ≤ k ≤ 1.0 ; lu = ความสูงช่องว่างใต้คานในทิศนั้น ; r = 0.3h ;\n"
+  "เสายาวเมื่อ klu/r > min(34 + 12M1/M2, 40) → δns = Cm/(1 − Pu/0.75Pc) ≥ 1, Cm = 0.6 − 0.4M1/M2 ≥ 0.4 (M1/M2 จากโครง 3 มิติ: + โค้งสองทาง, − โค้งทางเดียว ; Cm = 1 เมื่อ Mmin ควบคุม)\n"
+  if COLMIN else "ความชะลูด: k = 1.0 (โครงยึดรั้งด้วยผนังก่อ), r = 0.3h ; klu/r > 34 → ขยายโมเมนต์ δns = Cm/(1 − Pu/0.75Pc), Cm = 1.0\n") +
   "Pc = π²EI/(klu)² , EI = 0.4EcIg/(1+βd) , βd = 0.6 ; Mmin = Pu(1.5 + 0.03h) ซม.\n"
   "ระยะเรียงปลอก ≤ min(16db, 48dปลอก, b) = 15 ซม. → RB6@0.15 ม. ; ช่วงเสาบริเวณรอยต่อคาน-เสาเสริมปลอกต่อเนื่อง</div>")
 endp()
 for _k, c in enumerate(COLUMNS):
     page(); P(CS.column_sheet_html(c, img).replace("<h2>11.%s เสา %s" % (c["id"], c["id"]), "<h2>6.%d เสา %s" % (_k + 2, c["id"]))); endp()
 if SEISR.get("on"):
-    page()
+    LAT_B(); page()
     P("<h2>6.%d แรงแผ่นดินไหว (มยผ. 1301/1302-61 วิธีแรงสถิตเทียบเท่า) และการตรวจเสา</h2>" % (len(COLUMNS) + 2))
     P("<div class='calc'>ความสูงอาคาร H = %.2f ม. → Ta = 0.02H = %.3f วินาที ; SDS = %.3f g , SD1 = %.3f g ; R = %g , Ie = %g\n"
       "Cs = SDS/(R/Ie) = %.4f ≤ SD1/(Ta·R/Ie) ; ≥ max(0.01, 0.044·SDS·Ie) → ใช้ Cs = %.4f\n"
@@ -523,6 +574,7 @@ if SEISR.get("on"):
     P("<h3>ค. สัมประสิทธิ์ Cs และแรงเฉือนที่ฐาน</h3><table><tr><th class='l'>สูตร</th><th>ค่า</th></tr><tr><td class='l'>Cs = SDS/(R/Ie)</td><td>%.4f</td></tr>"
       "<tr><td class='l'>Cs,max = SD1/(Ta·R/Ie)</td><td>%s</td></tr><tr><td class='l'>Cs,min = max(0.01, 0.044·SDS·Ie)</td><td>%.4f</td></tr>"
       "<tr><th class='l'>ใช้ Cs</th><th>%.4f</th></tr><tr><th class='l'>V = Cs·W (แต่ละทิศ)</th><th>%s กก.</th></tr></table>" % (_c1, "%.4f" % _c2 if _c2 != float("inf") else "-", _c3, _S["Cs"], n0(_S["V"])))
+    P(story_block("E", "ค.1"))
     P("<h3>ง. กระจายแรงให้เสา (ไดอะแฟรม%s: CM (%.2f, %.2f) CR (%.2f, %.2f) ex %.2f ey %.2f ม.)</h3>" % ("แข็งเกร็ง" if _dg["rigid"] else "ยืดหยุ่น", _dg["xm"], _dg["ym"], _dg["xr"], _dg["yr"], _dg["ex"], _dg["ey"]))
     P("<table><tr><th>เสา</th><th>kx = h·b³</th><th>ky = b·h³</th><th>Vx ตรง</th><th>Vx บิด</th><th>Vi,x</th><th>Vy ตรง</th><th>Vy บิด</th><th>Vi,y</th><th>ME (กก.-ม.)</th></tr>"
       + "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td><b>%s</b></td><td>%s</td><td>%s</td><td><b>%s</b></td><td>%s</td></tr>" % (
@@ -534,7 +586,7 @@ if SEISR.get("on"):
         for k_ in ("Ex", "Ey"):
             _cb[k_] = sum(r_[3] for c_, rows_ in ((LATF.get(k_) or {}).get("cols") or {}).items() for r_ in rows_[:2] if not r_[7] and abs(r_[0] - GEO["floor_top"]) < 0.05)
             _wb[k_] = sum((o_.get("E") or [0])[0] for g_, o_ in (FRAME_LAT.get("walls") or {}).items() if next((q_ for q_ in SW_LEGS if q_["id"] == g_), {}).get("orient") == k_[1])
-        P("<h3>ง.1 แบบจำลองแบบ MIDAS: โครงข้อแข็ง 3 มิติ + ไดอะแฟรมแข็งรายชั้น (ใช้ออกแบบจริง)</h3>"
+        P("<h3>ง.1 แบบจำลอง: โครงข้อแข็ง 3 มิติ + ไดอะแฟรมแข็งรายชั้น (ใช้ออกแบบจริง)</h3>"
           "<p>แต่ละระดับพื้นเป็นไดอะแฟรมแข็งในระนาบ (master node ที่จุดศูนย์กลางมวลของชั้น ผูกทุกจุดต่อของชั้นนั้น) ผนังรับแรงเฉือน/แกนลิฟต์เป็นชิ้นส่วนแนวดิ่งในโมเดล (0.70Ig, คิดการเสียรูปเฉือน) "
           "แรงแต่ละชั้นใส่ที่ CM พร้อมแรงบิดโดยบังเอิญจากการเลื่อน CM ±5% ของความกว้างอาคารตั้งฉากกับแรง (แยกเป็น 2 กรณีในการรวมน้ำหนัก) ; แรงลมใส่ที่กึ่งกลางผังอาคาร ; "
           "โครงสร้างแบ่งแรงให้เสาและผนังเองตามความแข็ง แรง N, M ของเสาและแรงของผนังที่ใช้ออกแบบมาจากโมเดลนี้ (ตารางข้อ ง. เป็นการกระจายแบบประมาณเพื่อเปรียบเทียบ)</p>"
@@ -570,10 +622,10 @@ if SEISR.get("on"):
                     " ; ".join(("%s %s" % (t_.split(" (")[0], okc(o_))) for k_, o_, t_ in v["checks"]))
                     for g_, pre_ in (("beams", "คาน "), ("cols", "เสา "), ("peds", "ตอม่อ ")) for k, v in sorted(SEIS_DET[g_].items()) for k in [pre_ + k])
           + "</table>")
-    endp()
+    endp(); LAT_E()
 
 if WINDR.get("on"):
-    page(); W_ = WINDR; dg_ = W_["diaph"]
+    LAT_B(); page(); W_ = WINDR; dg_ = W_["diaph"]
     P("<h2>6.%d แรงลม (มยผ. 1311-50 วิธีอย่างง่ายสำหรับอาคารเตี้ย) และการตรวจเสา</h2>" % (len(COLUMNS) + (3 if SEISR.get("on") else 2)))
     P("<div class='calc'>ที่ตั้ง: %s → กลุ่มความเร็วลม %s : V50 = %.0f ม./วินาที , TF = %.2f → V = %.1f ม./วินาที (สภาวะกำลัง)\n"
       "q = ½ρV² = 0.5 × 1.25 × %.1f² / 9.806 = %.1f กก./ตร.ม. ; Iw = %.2f ; ภูมิประเทศแบบ %s , h (กึ่งกลางหลังคา, ≥ 6 ม.) = %.2f ม. → Ce = %.2f\n"
@@ -591,6 +643,7 @@ if WINDR.get("on"):
       + "".join("<tr><td>%s</td><td>%.2f</td><td>%.2f</td><td>%.2f / %.2f</td><td>%.2f / %.2f</td><td>%.2f / %.2f</td><td>%.2f / %.2f</td><td>%.2f</td><td>%.2f%s</td><td><b>%s</b></td></tr>" % (
           d_.upper(), v["Bw"], v["y"], v["cp"]["c1"], v["cp"]["c1E"], v["cp"]["c4"], v["cp"]["c4E"], v["cp"]["c2"], v["cp"]["c2E"], v["cp"]["c3"], v["cp"]["c3E"], v["wall"], v["roof"], " (ขนานสัน)" if v["par"] else "", n0(v["F"])) for d_, v in W_["dir"].items())
       + "</table>")
+    P(story_block("W", "ก.1"))
     P("<h3>ข. กระจายแรงลมให้เสา</h3><table><tr><th>เสา</th><th>kx</th><th>ky</th><th>Vx ตรง</th><th>Vx บิด</th><th>Vi,x</th><th>Vy ตรง</th><th>Vy บิด</th><th>Vi,y</th><th>MW (กก.-ม.)</th></tr>"
       + "".join("<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td><b>%s</b></td><td>%s</td><td>%s</td><td><b>%s</b></td><td>%s</td></tr>" % (
           c_, n0(v.get("kx", 0)), n0(v.get("ky", 0)), n0(v.get("x0", v["x"])), n0(v.get("tx", 0)), n0(v["x"]), n0(v.get("y0", v["y"])), n0(v.get("ty", 0)), n0(v["y"]), n0(max(v["Mx"], v["My"]))) for c_, v in sorted(W_["Vi"].items()))
@@ -607,7 +660,7 @@ if WINDR.get("on"):
                 ("<td rowspan='%d'>%s</td><td rowspan='%d'>%s</td><td rowspan='%d'>%s</td><td rowspan='%d'>%s</td>" % (len(_ww), c["id"], len(_ww), n0(v["x"]), len(_ww), n0(v["y"]), len(_ww), n0(max(v["Mx"], v["My"])))) if i == 0 else "",
                 e["combo"], n0(e["Pc"]), n0(e["Mc"]), e["rc"], okc(e["rc"] <= 1), n0(e["Pp"]), n0(e["Mp"]), e["rp"], okc(e["rp"] <= 1)))
     P("</table><p class='note'>ค่ากลุ่มความเร็วลมตามตาราง ก-1 ; จังหวัดที่มีหลายกลุ่มตามอำเภอให้ตรวจกับมาตรฐานฉบับพิมพ์</p>")
-    endp()
+    endp(); LAT_E()
 
 # ---------------------------------------------------------------- 7 STEEL
 _H7s = len(H)
@@ -656,7 +709,7 @@ if STEEL_ON:
     P(img("model3d_roof.png", "92%"))
     endp()
     if UPLIFT.get("on"):                                   # wind uplift on the steel roof
-        U = UPLIFT; lr = STEEL_METHOD == "LRFD"; page()
+        U = UPLIFT; lr = STEEL_METHOD == "LRFD"; LAT_B(); page()
         P("<h2>7.4 ตรวจแรงยกจากลม (มยผ. 1311-50)</h2>")
         P("<div class='calc'>q = ½ρV² = 0.5 × 1.25 × %.1f² / 9.81 = %.1f กก./ตร.ม. ; Iw = %.2f ; Ce = %.2f%s\n"
           "แรงดูดสุทธิตั้งฉากผิวหลังคา (โครงสร้างหลัก) p = Iw·q·Ce·(|CpCg| + CpiCgi) = %.2f × %.1f × %.2f × (%.2f + %.2f) = %.1f กก./ตร.ม. (CpCg โซนขอบ 2E/3E รูป ข.1, CpiCgi = +%.2f)\n"
@@ -705,12 +758,12 @@ if STEEL_ON:
                 P("<tr><td>%s</td><td>%s</td><td class='l'><small>%s</small></td><td>%s%s</td><td>%.2f %s</td><td>%s</td><td>%.2f %s</td></tr>" % (
                     c["id"], n0(roof_up(c["id"])), e["combo"], n0(e["Pc"]), " (ดึง)" if e["Pc"] < 0 else "", e["rc"], okc(e["rc"] <= 1), n0(e["Pp"]), e["rp"], okc(e["rp"] <= 1)))
             P("</table>")
-        endp()
+        endp(); LAT_E()
 
 def brace_page():
     B_ = ROOF_BRACE
     if not B_.get("on"): return
-    page(); lr = STEEL_METHOD == "LRFD"
+    LAT_B(); page(); lr = STEEL_METHOD == "LRFD"
     P("<h2>7.4B ค้ำยันในระนาบหลังคา (ลมขนานสันหลังคา)</h2>")
     P("<div class='calc'>แรงลมบนหน้าจั่ว (มยผ. 1311-50 รูป ข.1 ลมขนานสัน, ผนังด้านต้นลม 1E − ท้ายลม 4E = %.2f): F = Iw·q·Ce·ΔCpCg·A,จั่ว = %.2f × %.1f × %.2f × %.2f × %.2f = %s กก.\n"
       "ถ่ายผ่านแปเข้าโครงค้ำยันช่วงริมทั้งสองด้านจั่ว %s → แรงเฉือนต่อแผง V = %s กก. ; โครงค้ำยันยื่นจากหัวผนังขึ้นตามความลาด (ยาว %.2f ม.) กว้าง %d ช่วงจันทัน = %.2f ม. แบ่ง %d แผง (ทแยงยาว %.2f ม.)\n"
@@ -724,7 +777,7 @@ def brace_page():
         n0(B_["strut"]["P"]), B_["strut"]["f"], B_["strut"]["Fa"], SP_RAFTER, okc(B_["strut"]["ok"]),
         "1.6" if lr else "1.0", n0(B_["chord"]["P"]), B_["chord"]["f"], B_["chord"]["Fa"], SP_PURLIN, B_["chord"]["fb"], B_["chord"]["Fb"],
         "fa/Fa + 8/9·fb/Fb" if B_["chord"]["f"] / B_["chord"]["Fa"] >= 0.2 else "fa/2Fa + fb/Fb", B_["chord"]["H1"], okc(B_["chord"]["ok"]), B_["nd"], B_["L"], B_["wt"]))
-    P("<p>ผล: %s</p>" % okc(B_["ok"])); endp()
+    P("<p>ผล: %s</p>" % okc(B_["ok"])); endp(); LAT_E()
 if STEEL_ON and ROOF_BRACE.get("on"): brace_page()
 
 def conn_page(no):
@@ -943,7 +996,7 @@ for k_, ft in enumerate(FTYPES):
 # ---------------------------------------------------------------- 9L FOOTINGS UNDER LATERAL LOADS (wind / seismic / roof uplift)
 _FL = [f for f in FOOT if f.get("lat")]
 if _FL:
-    page(); P("<h2>9L. ตรวจฐานรากรับแรงด้านข้าง (ลม แผ่นดินไหว และแรงยกหลังคา)</h2>")
+    LAT_B(); page(); P("<h2>9L. ตรวจฐานรากรับแรงด้านข้าง (ลม แผ่นดินไหว และแรงยกหลังคา)</h2>")
     _src = [x for x, on in (("แรงลม มยผ. 1311-50", WINDR.get("on")), ("แผ่นดินไหว มยผ. 1301/1302-61%s" % (" (×%.1f ตามข้อ 2.3.1.2)" % E_FAC if E_FAC != 1 else ""), SEISR.get("on")),
                                 ("แรงยกหลังคาเหล็ก p = %.1f กก./ตร.ม. (รูป ข.1) ตามพื้นที่หลังคาที่เสารับ" % ROOF_UPC["p"] if ROOF_UPC else "", bool(ROOF_UPC))) if on]
     P("<div class='calc'>แรงที่ฐาน: แรงปฏิกิริยาจากโครงข้อแข็ง 3 มิติ ภายใต้แรงด้านข้างแต่ละทิศ (±X, ±Y) — %s ; แรงในแนวดิ่งจากน้ำหนักบรรทุกตามวิธีคานต่อเนื่อง\n"
@@ -962,11 +1015,11 @@ if _FL:
             ("%s ≤ %s" % (n0(gv["pmax"]), n0(min(f["Pa"], f.get("Pst", f["Pa"]))))) if pile else ("%s ≤ %s" % (n0(gv["q"]), n0(qa))), lo["n"],
             n0(lo["pmin"]) if pile else "%.2f / %.2f" % (lo["FSo"], lo["FSs"]), n0(max(r["H"] for r in L_)), okc(f.get("lat_ok", True)),
             "" if f.get("lat_ok", True) else "<br><small>%s</small>" % next(r["why"] + " [" + r["n"] + "]" for r in L_ if not r["ok"])))
-    P("</table>"); endp()
+    P("</table>"); endp(); LAT_E()
 
 # ---------------------------------------------------------------- 9W MASONRY WALLS UNDER WIND (tie columns / lintels)
 if WALLW.get("on") and WALLW.get("walls"):
-    W_ = WALLW; page(); P("<h2>9W. ผนังก่ออิฐรับแรงลมตั้งฉากผนัง — เสาเอ็นและทับหลัง</h2>")
+    W_ = WALLW; LAT_B(); page(); P("<h2>9W. ผนังก่ออิฐรับแรงลมตั้งฉากผนัง — เสาเอ็นและทับหลัง</h2>")
     P("<div class='calc'>แรงลมบนผนังภายนอก (มยผ. 1311-50 รูป ข.2 ชิ้นส่วนย่อย): p = Iw·q·Ce·CpCg,สุทธิ = %.2f × %.1f × %.2f × CpCg ; V = %.1f ม./วินาที%s\n"
       "CpCg,สุทธิ = max(|CpCg ลบ| + 0.6, CpCg บวก + 0.9) (CpiCgi −0.9 ถึง +0.6) ; โซน e = ช่องผนังที่อยู่ภายใน z = %.2f ม. จากมุมอาคาร, โซน w = ส่วนอื่น ; A = ช่วง × max(กว้าง, ช่วง/3)\n"
       "แผงผนังรองรับ 4 ด้าน (คานคอดิน/ทับหลัง/คานหลังคา และเสา/เสาเอ็น) — แบ่งแรงแบบแถบ: แนวดิ่ง αv = s⁴/(h⁴ + s⁴), แนวราบ 1 − αv ; M = α·p·L²/8 ต่อเมตร ; f = 6M/t²\n"
@@ -996,7 +1049,7 @@ if WALLW.get("on") and WALLW.get("walls"):
         P("</table>")
     if W_.get("open_skip"): P("<p class='note'>ช่องเปิดที่ไม่อยู่บนช่วงผนังของแนวคาน (ไม่ได้ออกแบบ): %s — ตรวจตำแหน่งในหน้าโมเดล › กลุ่มผนัง › ช่องเปิด</p>" % ", ".join(W_["open_skip"]))
     P("<p><b>รวม:</b> เสาเอ็น %.1f ม. ; ทับหลังตามแนวผนัง %.1f ม. ; ทับหลังเหนือช่องเปิด %.1f ม. (ค.ส.ล. หนาเท่าผนัง × 10 ซม. เสริม 2-RB9 ปลอก RB6 @0.20 ม. ตามแบบมาตรฐาน เว้นแต่ระบุในตาราง)</p>" % (W_["Ltc"], W_["Lln"], W_.get("Lop", 0.0)))
-    endp()
+    endp(); LAT_E()
 
 # ---------------------------------------------------------------- 9A STRAP FOOTINGS
 for k_, S in enumerate(STRAPS):
@@ -1073,7 +1126,7 @@ _ng = [s_ for s_ in _bs if not s_["det"]["ok"]]
 P("<p class='note'>หน่วย ซม. ; “-” = ปลายต่อเนื่อง/ปลายยื่นอิสระ หรือไม่มีเหล็กชั้น 2%s</p>" % (
     (" ; <b>ไม่ผ่าน %d ช่วง</b> (%s): ระยะงอฉากในเสา/คานรองรับไม่พอ — แก้โดยขยายเสา/ตอม่อในทิศของคาน (เช่น 25 ซม.), ใช้เหล็กเส้นเล็กลงแต่เพิ่มจำนวน (DB16 → DB12), หรือเพิ่มเหล็กให้ As,prov สูงขึ้นเพื่อลด ldh" % (
         len(_ng), ", ".join("%s-%d" % (s_["line"], s_["span_no"]) for s_ in _ng))) if _ng else " ; ผ่านทุกช่วง"))
-P("<h2>9B.3 การเคลื่อนตัวด้านข้าง (การเซของหลังคา)</h2>")
+LAT_B(True); P("<h2>9B.3 การเคลื่อนตัวด้านข้าง (การเซของหลังคา)</h2>")
 _dr = [(nm_, R_["drift"]) for nm_, R_ in (("แรงลม (มยผ. 1311-50, แรงใช้งาน)", WINDR), ("แผ่นดินไหว (มยผ. 1301/1302-61)", SEISR)) if R_.get("on") and R_.get("drift")]
 if _dr:
     P("<div class='calc'>[วิธีคำนวณ] หลังคาเป็นแผ่นไดอะแฟรมชั้นเดียว แรงเฉือนชั้นแบ่งให้เสาตามสติฟเนส (รวมผลบิดเมื่อไดอะแฟรมแข็ง) เหมือนการออกแบบเสา ; เสายึดแน่นสองปลายสูง H, Ie = 0.70Ig : δi = Vi·H³/(12·Ec·0.7Ii)\n"
@@ -1127,7 +1180,7 @@ if _dr:
                     n0(-min(o_["Mneg"], 0)), n0(o_["phit"]), n0(o_["V"]), o_["r"], okt(o_["ok"])) for o_ in _FOM) + "</table>")
 else:
     P("<p class='note'>ไม่ได้เปิดคิดแรงลมด้านข้างและแรงแผ่นดินไหว (Design › ตั้งค่าการออกแบบ) จึงไม่มีการตรวจการเซ ; เมื่อเปิดใช้ ระบบจะตรวจ δ ≤ H/500 (ลม) และ Cd·δe/Ie ≤ 0.020H (แผ่นดินไหว) ให้อัตโนมัติ</p>")
-endp()
+LAT_E(); endp()
 
 # ---------------------------------------------------------------- 9C STRUCTURAL WALLS / LIFT CORES (shearwall.py)
 if SWALL.get("on"):
@@ -1173,17 +1226,24 @@ if SWALL.get("on"):
     for w_ in SWALL["walls"]:
         f_ = w_["ftg"]; lg_ = [q_ for q_ in SWALL["legs"] if q_["leg"]["wall"] == w_["id"]]; crit = max(lg_, key=lambda q_: q_["ratio"])
         P("<h2>%s %s</h2><table class='calc'><tr><td class='ck'>แผน / P-M</td><td>%s %s<br><small>P-M ผืน %s (จุด = กรณีน้ำหนัก, แดง = วิกฤต)</small></td></tr>"
-          "<tr><td class='ck'>ฐานราก</td><td>%.2f × %.2f × %.2f ม. ; เหล็กล่าง DB%d @%.1f ซม. 2 ทาง ; P = %s กก. (รวมน้ำหนักฐาน) ; Mx / My ใช้งาน (ส่วนแรงเลื่อนตรง — คู่แรงบิดของแกนหักล้างกันในฐานเอง) %s / %s กก.-ม. ; %s ; พลิกคว่ำ/ถอนเข็ม %s %s</td></tr>"
+          "<tr><td class='ck'>ฐานราก</td><td>%.2f × %.2f × %.2f ม. ; เหล็กล่าง DB%d @%.1f ซม. 2 ทาง%s ; P = %s กก. (รวมน้ำหนักฐาน) ; Mx / My ใช้งาน (ส่วนแรงเลื่อนตรง — คู่แรงบิดของแกนหักล้างกันในฐานเอง) %s / %s กก.-ม. ; %s ; พลิกคว่ำ/ถอนเข็ม %s %s</td></tr>"
           "<tr><td class='ck'>ตรวจรายผืน</td><td>%s</td></tr></table>" % (
-            "แกนลิฟต์" if w_["kind"] == "core" else "ผนัง", w_["id"], _svg_plan(w_), _svg_pm(crit), crit["leg"]["id"], f_["Bx"], f_["By"], f_["t"], f_["db"], f_["s"], n0(f_["P"]), n0(w_["Mx"]), n0(w_["My"]),
+            "แกนลิฟต์" if w_["kind"] == "core" else "ผนัง", w_["id"], _svg_plan(w_), _svg_pm(crit), crit["leg"]["id"], f_["Bx"], f_["By"], f_["t"], f_["db"], f_["s"], (" ; เหล็กบน DB%d @%.1f ซม. 2 ทาง (As %.2f ≥ %.2f ตร.ซม./ม.%s)" % (f_["tdb"], f_["ts"], f_["As_t_prov"], f_["As_t"], " — แรงถอนเข็ม" if f_.get("Mup") else " — ขั้นต่ำ 0.0009bh ต่อหน้า")) if f_.get("tdb") else "", n0(f_["P"]), n0(w_["Mx"]), n0(w_["My"]),
             (("ฐานเข็ม %d ต้น (%s) ระยะ %.2f ม. ; ต่อต้น: แรงโน้มถ่วง %s ≤ Pa %s ; รวมแรงด้านข้าง %s ≤ 1.33Pa %s ; ต่ำสุด %s ≥ −%s กก. (ถอนได้ 25%% Pa — สมมติ ให้ตรวจกับผลทดสอบเข็ม)" % (
                 f_["npile"], PILE_CAT[LOAD["pile"]]["label"], f_["s_pile"], n0(f_["Pg"]), n0(f_["Pa"]), n0(f_["Pmax"]), n0(1.33 * f_["Pa"]), n0(f_["Pmin"]), n0(f_["Pt"])))
              if f_.get("kind") == "pile" else "qmax %s ≤ 1.33qa %s กก./ตร.ม." % (n0(f_["qmax"]), n0(1.33 * f_["qa"])))
             + ((" ; บ่อลิฟต์ลึก %.2f ม. (หลังฐาน +%.2f)" % (f_["pit"], f_["ztop"])) if f_.get("pit") else "")
+            + ((" ; " + f_["sump"]["txt"] + ("" if f_["sump"].get("ok", True) else " <span class='ng'>ไม่ผ่าน</span>")) if f_.get("sump") else "")
             + (" ; <b>ขนาด/เหล็กที่ผู้ใช้กำหนด</b>" if f_.get("user") else "")
             + (" ; เฉือนทางเดียวที่หน้าผนัง %s ; เหล็ก As %.2f %s %.2f ตร.ซม./ม." % ("ผ่าน" if f_.get("v_ok", True) else "<span class='ng'>ไม่ผ่าน — เพิ่มความหนา</span>", f_.get("As_prov", 0), "≥" if f_.get("as_ok", True) else "<", f_["As"]) if "v_ok" in f_ else ""),
             "ผ่าน" if f_["otm_ok"] else "ไม่ผ่าน", okt(f_["ok"]),
             "<br>".join("<b>%s</b>: " % q_["leg"]["id"] + " ; ".join(("✓ " if c_[1] else "✗ ") + c_[0] + " — " + c_[2] for c_ in q_["checks"]) for q_ in lg_)))
+        r_ = (SWALL.get("roofs") or {}).get(w_["id"])
+        if r_ and r_.get("chk"):      # lift-roof slab (shearwall.roof_design)
+            P("<table class='calc'><tr><td class='ck'>พื้นหลังคาลิฟต์</td><td>หนา %.0f ซม. ; wu = %s กก./ตร.ม. ; ห่วงยก Pu = %s กก. ; Mx / My / M− = %s / %s / %s กก.-ม./ม. ; ล่าง DB%d @%.1f ซม. 2 ทาง (As %.2f ≥ %.2f) ; "
+              "บนที่ขอบผนัง DB%d @%.1f ซม. ยาว %.2f ม. (As %.2f ≥ %.2f) ; Vu %s ≤ φVc %s กก./ม.<br>%s%s</td></tr></table>" % (
+                100 * float(r_.get("t") or 0.15), n0(r_["wu"]), n0(r_["Pu"]), n0(r_["Mx"]), n0(r_["My"]), n0(r_["Mt"]), r_["db"], r_["s"], r_["As_b_prov"], r_["As_b"], r_["tdb"], r_["ts"], r_["Ltop"], r_["As_t_prov"], r_["As_t"],
+                n0(r_["Vu"]), n0(r_["phiVc"]), " ; ".join(("✓ " if c_[1] else "✗ ") + c_[0] for c_ in r_["chk"]), ("<br><span class='ng'>⚠ %s</span>" % r_["warn"]) if r_.get("warn") else ""))
     if SEISR.get("on") and float(SEIS.get("R", 3)) >= 7.5: P("<p class='note'>ค่า R = %g ที่ตั้งไว้เป็นของโครงต้านแรงดัดพิเศษอย่างเดียว — อาคารนี้มีผนังรับแรงเฉือนพิเศษร่วมด้วยจึงเป็นระบบโครงสร้างคู่ โปรแกรมใช้ R = 7 (Cd 5.5) คำนวณแรงแผ่นดินไหวให้อัตโนมัติ ตาม มยผ. 1301/1302-61 ตาราง 2.2-1 ; โครงต้านแรงดัดยังคงรายละเอียดความเหนียวพิเศษ (SMF)</p>" % float(SEIS["R"]))
     P("<p class='note'>หมายเหตุ: วิธีนี้เป็นการออกแบบเบื้องต้น — แกนลิฟต์คิดเป็นผืนแยก (ไม่รวมการทำงานร่วมเป็นหน้าตัดรูปตัว C/กล่อง) จึงปลอดภัยสำหรับกำลังดัดของผืนแต่ไม่ได้ตรวจคานทับหลังประตู (coupling beam) ; "
       "ฐานรากที่ใหญ่มากจากการพลิกคว่ำ ควรรวมกับฐานรากเสาข้างเคียงหรือใช้เสาเข็ม ; บ่อลิฟต์ (pit) และพื้นห้องเครื่องให้ออกแบบเพิ่มตามข้อกำหนดผู้ผลิตลิฟต์</p>")
@@ -1193,6 +1253,22 @@ if SWALL.get("on"):
           + "".join("<tr><td>%s</td><td>%s</td><td>%.0f × %.0f</td><td>%.0f</td><td>%.2f</td><td>%s</td><td class='l'>%s</td><td>%s</td></tr>" % (
               o_["id"], o_["wall"], o_["b"], o_["h"], o_["ln"], o_["ratio_lh"], n0(o_["Vu"]), "<br>".join(("✓ " if c_[1] else "✗ ") + c_[0] + " — " + c_[2] for c_ in o_["chk"]), "ผ่าน" if o_["ok"] else "ไม่ผ่าน") for o_ in LINTELS)
           + "</table>")
+    COLLECT, DIAPH_SH = globals().get("COLLECT") or [], globals().get("DIAPH_SH") or []
+    if COLLECT or DIAPH_SH:           # collectors (Ω0) + diaphragm in-plane shear
+        P("<h3>ชิ้นส่วนรวมแรง (collector) และแรงเฉือนในระนาบพื้น (ACI 318-19 12.5.3–12.5.4, 18.12.7.6)</h3><p class='note'>แรงชั้นที่ผนังแนวเดียวกันรับ "
+          "V = F<sub>k</sub> · สัดส่วนผนัง · Σlw³ ของแนว / Σlw³ ทั้งทิศ ; พื้นส่งแรงตลอดความยาวอาคาร B → v = V/B ; แรงรวมที่ปลายผนัง Fc = v · ระยะอาคารเลยปลายผนัง ; "
+          "ออกแบบด้วย Ω0 = %.2f ; คานบนแนวผนังเป็น collector (φTn = 0.9·fy·As เหล็กยาวทั้งหมด) ไม่มีคาน → เหล็กรวมแรงในพื้นตามแนวผนัง ; "
+          "แรงเฉือนในระนาบพื้น φvn = 0.75(0.53√f'c + ρt·fy)·t</p>" % (COLLECT[0]["Om"] if COLLECT else 1.0))
+        if COLLECT:
+            P("<table><tr><th>ชั้น</th><th>ทิศ / แนว</th><th>ด้าน</th><th>ยาวรวมแรง (ม.)</th><th>Fc (กก.)</th><th>Ω0·Fc (กก.)</th><th>collector</th><th>φTn (กก.)</th><th>ผล</th></tr>"
+              + "".join("<tr><td>%d</td><td>%s %.2f</td><td>%s</td><td>%.2f</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+                  c_["level"] + 1, c_["dir"].upper(), c_["line"], c_["side"], c_["L"], n0(c_["Fc"]), n0(c_["Fu"]),
+                  ("คาน " + c_["beam"]) if c_["beam"] else ("พื้น: เสริม %d-DB12 ตามแนวผนัง" % c_["add"]), n0(c_["phiT"]),
+                  "ผ่าน" if c_["ok"] else ("ไม่ผ่าน — เพิ่ม %d-DB12" % c_["add"])) for c_ in COLLECT) + "</table>")
+        if DIAPH_SH:
+            P("<table><tr><th>ชั้น</th><th>ทิศ / แนวผนัง</th><th>V แนว (กก.)</th><th>v (กก./ม.)</th><th>φvn (กก./ม.)</th><th>ผล</th></tr>"
+              + "".join("<tr><td>%d</td><td>%s %.2f</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>" % (q_["level"] + 1, q_["dir"].upper(), q_["line"], n0(q_["V"]), n0(q_["v"]), n0(q_["phiv"]), "ผ่าน" if q_["ok"] else "ไม่ผ่าน") for q_ in DIAPH_SH)
+              + "</table>")
     endp()
 
 # ---------------------------------------------------------------- 10 QTO
@@ -1244,18 +1320,21 @@ if not STEEL_ON: _TOT = re.sub(r" ; เหล็กรูปพรรณหล�
 P(_TOT)
 endp()
 
-# ---------------------------------------------------------------- 12 3D
+# ---------------------------------------------------------------- 12 2D summary plans (every level + foundation plan with the designed footings)
 _ROOF_RC = any(s_["level"] != F for s_ in BEAM_SPANS)
-_P11 = [("model3d.png", "11. โมเดลโครงสร้าง 3 มิติทั้งอาคาร"), ("model3d_floor.png", "11.1 ผังป้ายกำกับเบอร์คานและพื้น ระดับคานคอดิน +%.2f (2 มิติ)" % GEO["floor_top"])]
-if EXPL:                                                  # 6D: one label plan per structural level
-    _P11 += [("model3d_floor_L%d.png" % _q["k"], "11.1.%d ผังป้ายกำกับเบอร์คานและพื้น ระดับ%s +%.2f (2 มิติ)" % (_q["k"], LEVNAME.get(_q["k"], ""), LEVZ[_q["k"]])) for _q in PLEV[1:]]
-if STEEL_ON or _ROOF_RC:                                  # only what the model has
-    _P11.append(("model3d_roof.png", "11.2 " + " และ".join(x_ for x_ in (("ป้ายกำกับคานหลังคา ค.ส.ล." if _ROOF_RC else ""), ("โครงหลังคาเหล็ก" if STEEL_ON else "")) if x_) + " ระดับ +%.2f" % (GEO["z_roof"])))
-elif FLAT_BOOK:
-    _P11.append(("model3d_roof.png", "11.2 พื้นหลังคา Flat Slab ระดับหลังคา (แผง ความหนา แป้นหัวเสา)"))
+_P11 = []
+if os.path.exists(os.path.join(FIG, "sum_ftg.png")):
+    _P11.append(("sum_ftg.png", "11.1 แปลนฐานราก — ขนาดฐานรากที่ออกแบบได้ (ก×ย×หนา ม., จำนวนเสาเข็ม, เหล็กเสริม 2 ทาง)"))
+for _i, _v in enumerate(_VW or [dict(name="คานคอดิน", z=GEO["floor_top"], floors=[1], sum="sum_plan.png")]):
+    _f = _v.get("sum")
+    if _f and os.path.exists(os.path.join(FIG, _f)):
+        _P11.append((_f, "11.%d แปลนสรุปโครงสร้าง %s%s — เบอร์คาน ขนาด พื้น และเสา (2 มิติ)" % (len(_P11) + 1, _vlab(_v), (" (ชั้น %s ใช้ผังเดียวกัน)" % ", ".join(map(str, _v["floors"]))) if len(_v.get("floors", [])) > 1 else "")))
+if _LVV.get("roof") and os.path.exists(os.path.join(FIG, _LVV["roof"])):
+    _P11.append((_LVV["roof"], "11.%d แปลนโครงหลังคา%s (2 มิติ)" % (len(_P11) + 1, " ค.ส.ล. และเหล็ก" if (_ROOF_RC and STEEL_ON) else (" ค.ส.ล." if _ROOF_RC else ""))))
 for _k, (f, cap) in enumerate(_P11):
     page()
-    P("<h1>%s</h1>" % cap); P(img(f, "100%"))
+    if _k == 0: P("<h1>11. แปลนสรุปโครงสร้าง 2 มิติ ทุกชั้น</h1>")
+    P("<h2>%s</h2>" % cap); P(img(f, "100%", maxh="212mm"))
     if _k == len(_P11) - 1:
         P("<p class='note'>สิ้นสุดรายการคำนวณ — วิศวกรผู้ออกแบบ: %s %s</p>" % (META["engineer"], META["license"]))
     endp()
@@ -1334,24 +1413,94 @@ html = html.replace("@TOC@", "<table><tr><th class='l'>หัวข้อ</th><t
     "<tr><td class='l'%s>%s</td><td class='tocpg' data-k='%d'>–</td></tr>" % (" style='padding-left:18px;font-size:92%'" if lv_ == "2" else " style='font-weight:bold'", t_[:90], i_)
     for i_, (lv_, t_) in enumerate(_TOC)) + "</table>", 1)
 html = html.replace("<style>", "<style>" + rfonts.face_css(), 1)      # the Thai / Arial-metric fonts shipped in ./fonts, by file address (Windows: no fontconfig)
+MONO_RPT = (META.get("rpt_font") == "mono")
+if MONO_RPT:                          # setup window › หัวกระดาษ › ฟอนต์รายการคำนวณ = ตัวพิมพ์: Courier text-report look (black, double / dashed rules, no fills)
+    _MC = ("body,table,td,th,p,li,div{font-family:%s!important;color:#000!important}body{font-size:9.6pt;line-height:1.38}"
+           "h1{font-size:12.5pt;color:#000!important;border:none!important;border-top:0.4pt solid #000!important;border-bottom:0.4pt solid #000!important;padding:2px 0;letter-spacing:.02em}"
+           "h2{font-size:11pt;color:#000!important;border:none!important;border-bottom:0.25pt solid #000!important;padding-bottom:1px}h3{font-size:10pt;color:#000!important}"
+           "table,table.cs,table.calc{border:none!important;border-collapse:collapse}"
+           "th{background:none!important;font-weight:bold;border:none!important;border-top:0.25pt solid #000!important;border-bottom:0.25pt solid #000!important}"
+           "td{border:none!important;border-bottom:0.2pt solid #d6d6d6!important}table.calc td{border:none!important}"
+           "table.calc td.ck,table.calc td.ch{color:#000!important}"
+           ".ok{color:#000!important;font-weight:normal}.ng{color:#000!important;text-decoration:underline}.note{color:#000!important}"
+           ".box{border:0.4pt solid #000!important}.cover .t1{color:#000!important}svg text{font-family:%s}table.cs{font-size:7.6pt}table.calc{font-size:8.6pt}"
+           "hr{border:none;border-top:0.25pt solid #000}" % (rfonts.MONO, rfonts.MONO))
+    html = html.replace("</style>", _MC + "</style>", 1)
 open(P_DIR + "/report.html", "w", encoding="utf-8").write(html)
 
-HEADER = """<div style="font-family:Arial,'Liberation Sans','Noto Sans Thai',sans-serif; font-size:7.5pt; width:100%%; margin:0 15mm 0 18mm; border-bottom:0.8px solid #0b3c5d; padding-bottom:2px; color:#0b3c5d; -webkit-print-color-adjust:exact;">
-<table style="width:100%%; border-collapse:collapse; font-size:7.5pt;"><tr>
-<td style="text-align:left; font-weight:bold;">%s</td><td style="text-align:right;">วันที่ %s</td></tr>
-<tr><td style="text-align:left;">โครงการ: %s &nbsp;|&nbsp; เจ้าของโครงการ: %s</td>
-<td style="text-align:right;">วิศวกรออกแบบ: %s (%s) &nbsp;|&nbsp; หน้า <span class="pageNumber"></span> / <span class="totalPages"></span></td></tr></table></div>""" % (
-    META["doc"], META["date"], META["project"], META["owner"], META["engineer"], META["license"])
-FOOTER = """<div style="font-family:Arial,'Liberation Sans','Noto Sans Thai',sans-serif; font-size:6.5pt; width:100%; text-align:center; color:#777;">Engineering_Calculation_Report.pdf</div>"""
+# ---------------------------------------------------------------- separate book: wind + seismic only (the same pages as in the full report)
+LAT_PDF = P_DIR + "/out/Wind_Seismic_Calculation_Report.pdf"
+_LB = re.findall(r"<!--LATB(W?)-->(.*?)<!--LATE-->", html, re.S)
+html_lat = None
+if (SEISR.get("on") or WINDR.get("on")) and _LB:
+    _sum = []
+    if SEISR.get("on"):
+        _S = SEISR; _sum += [("แผ่นดินไหว: ที่ตั้ง / ประเภทการออกแบบ", "%s / %s" % (" ".join(x_ for x_ in _S.get("loc") or () if x_ and x_ != "*") or "-", _S["sdc"]["cat"])),
+                             ("SDS / SD1 ; R / Ie ; Ta", "%.3f / %.3f g ; %g / %g ; %.3f วินาที" % (_S["SDS"], _S["SD1"], _S["R"], _S["Ie"], _S["Ta"])),
+                             ("W ; Cs ; V = Cs·W (แต่ละทิศ)", "%s กก. ; %.4f ; <b>%s กก.</b>" % (n0(_S["W"]), _S["Cs"], n0(_S["V"])))]
+    if WINDR.get("on"):
+        _W = WINDR; _sum += [("ลม: ที่ตั้ง / กลุ่ม ; V", "%s / %s ; %.1f ม./วินาที" % (_W.get("prov") or "-", _W.get("group"), _W["V"])),
+                             ("q ; Iw ; Ce", "%.1f กก./ตร.ม. ; %.2f ; %.2f" % (_W["q"], _W["Iw"], _W["Ce"])),
+                             ("แรงเฉือนที่ฐาน ลมทิศ X / Y", "<b>%s / %s กก.</b>" % (n0(_W["dir"]["x"]["F"]), n0(_W["dir"]["y"]["F"])))]
+    for nm_, R_ in (("การเซจากแผ่นดินไหว", SEISR), ("การเซจากลม", WINDR)):
+        if R_.get("on") and R_.get("drift"):
+            _dl = [(s_["st"], s_["drift"]) for s_ in (R_.get("stories") or []) if s_.get("drift")] or [(1, R_["drift"])]
+            st_, D_ = max(_dl, key=lambda q_: max(q_[1]["dx"], q_[1]["dy"]) / max(q_[1]["lim"], 1e-9))       # governing storey
+            _sum.append((nm_ + (" (ชั้นวิกฤต %d)" % st_ if len(_dl) > 1 else ""), "X %.2f / Y %.2f มม. ≤ %.1f มม. %s" % (D_["dx"], D_["dy"], D_["lim"], okc(D_["ok"] and all(q_[1]["ok"] for q_ in _dl)))))
+    _heads = [" ".join(_hlT.unescape(re.sub(r"<[^>]+>", "", h_)).split()) for blk_ in _LB for h_ in re.findall(r"<h2[^>]*>(.*?)</h2>", blk_[1], re.S)]
+    _front = ("<div class='page'><h1>รายการคำนวณแรงลมและแรงแผ่นดินไหว</h1>"
+              "<table><tr><td class='l' style='width:28%%'>โครงการ</td><td class='l'>%s</td></tr><tr><td class='l'>เจ้าของโครงการ</td><td class='l'>%s</td></tr>"
+              "<tr><td class='l'>สถานที่</td><td class='l'>%s</td></tr><tr><td class='l'>วิศวกรออกแบบ</td><td class='l'>%s (%s)</td></tr></table>" % (
+                  META["project"], META["owner"], META["location"], META["engineer"], META["license"])
+              + "<h2>สรุปค่าที่ใช้ออกแบบ</h2><table>" + "".join("<tr><td class='l' style='width:38%%'>%s</td><td class='l'>%s</td></tr>" % r_ for r_ in _sum) + "</table>"
+              + "<h2>หัวข้อในเล่มนี้</h2><ul>" + "".join("<li>%s</li>" % h_ for h_ in _heads) + "</ul>"
+              + "<p class='note'>เล่มนี้รวมเฉพาะหน้าที่เกี่ยวกับแรงลมและแรงแผ่นดินไหว คัดจากรายการคำนวณรวม (Engineering_Calculation_Report.pdf) — เลขหัวข้อตรงกับเล่มรวม ; "
+                "รายการคำนวณชิ้นส่วน (คาน เสา ฐานราก) ที่ใช้แรงเหล่านี้ในการรวมน้ำหนักอยู่ในเล่มรวม</p></div>")
+    _parts = [("<div class='page'>%s</div>" % b_) if w_ else b_ for w_, b_ in _LB]
+    html_lat = re.sub(r"<body>.*</body>", lambda m_: "<body>" + _front + "\n".join(_parts) + "</body>", html, count=1, flags=re.S)
+    open(P_DIR + "/report_lat.html", "w", encoding="utf-8").write(html_lat)
+elif os.path.exists(LAT_PDF): os.remove(LAT_PDF)              # wind and seismic both off: no separate book
+
+_HF = rfonts.MONO.replace("'", "") if META.get("rpt_font") == "mono" else "Arial,Liberation Sans,Noto Sans Thai,sans-serif"
+import base64 as _b64
+_LOGO_F = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "stabix_logo_hdr.png")
+_LOGO = ('<td rowspan="3" style="width:31mm; padding:0 3mm 0 0; vertical-align:middle; border-right:0.6px solid #c9d3dc;"><img src="data:image/png;base64,%s" style="height:7.2mm; display:block;"></td>'
+         % _b64.b64encode(open(_LOGO_F, "rb").read()).decode()) if (META.get("rpt_logo") != "none" and os.path.exists(_LOGO_F)) else ""
+def _hv(v):                                       # header value: blank placeholders (dots) shortened so a line never wraps
+    v = re.sub(r"\.{6,}", "..............", str(v or "").strip()); return v or ".............."
+_eng = _hv(META["engineer"]) + ((" &nbsp;กว. " + _hv(META["license"]).strip("() ")) if str(META.get("license") or "").strip("(). ") else "")
+_TD = "padding:0.3mm 0 0.3mm %s; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" % ("3mm" if _LOGO else "0")
+_HLB = "color:#6b7b8c;"
+HEADER = ("""<div style="font-family:@HF@; font-size:7.3pt; width:100%; margin:0 15mm 0 18mm; border-bottom:0.8px solid #0b3c5d; padding-bottom:1.2mm; color:#0b3c5d; -webkit-print-color-adjust:exact;">
+<table style="width:100%; border-collapse:collapse; table-layout:fixed; font-size:7.3pt;"><colgroup>""" + ('<col style="width:31mm">' if _LOGO else "") + """<col><col style="width:64mm"></colgroup>
+<tr>@LOGO@<td style="@TD@ font-weight:bold; font-size:8.6pt;">@DOC@</td><td style="@TD@ text-align:right;"><span style="@LB@">หน้า</span> <b><span class="pageNumber"></span></b> / <span class="totalPages"></span></td></tr>
+<tr><td style="@TD@"><span style="@LB@">โครงการ :</span> @PRJ@</td><td style="@TD@ text-align:right;"><span style="@LB@">วันที่ :</span> @DATE@</td></tr>
+<tr><td style="@TD@"><span style="@LB@">เจ้าของโครงการ :</span> @OWN@</td><td style="@TD@ text-align:right;"><span style="@LB@">วิศวกรผู้ออกแบบ :</span> @ENG@</td></tr>
+</table></div>""").replace("@TD@", _TD).replace("@LB@", _HLB).replace("@DOC@", _hv(META["doc"])).replace("@PRJ@", _hv(META["project"])).replace(
+    "@OWN@", _hv(META["owner"])).replace("@DATE@", _hv(META["date"])).replace("@ENG@", _eng)
+def _blank(v): return not re.sub(r"[\s.()\-–]", "", str(v or ""))
+_nm = "&nbsp;" * 46 if _blank(META["engineer"]) else str(META["engineer"]).strip().strip("()").strip()
+_lic = "" if _blank(META["license"]) else str(META["license"]).strip().strip("()").strip()
+_grade = {"ภย": "ภาคีวิศวกรโยธา", "สย": "สามัญวิศวกรโยธา", "วย": "วุฒิวิศวกรโยธา"}.get(re.sub(r"[^ก-๙]", "", _lic)[:2], "วิศวกรโยธา")
+_SIG = ('<div style="text-align:center; line-height:1.55; color:#000; font-size:7.4pt; white-space:nowrap; margin:0 1mm 4.5mm 0;">ลงชื่อ ' + "." * (24 if META.get("rpt_font") == "mono" else 36) +
+        ' วิศวกรผู้ออกแบบ<br><b>( %s )</b><br>%s&nbsp; เลขทะเบียน %s</div>' % ("&nbsp;" * (30 if META.get("rpt_font") == "mono" else 40) if _nm.startswith("&nbsp;") else _nm, _grade, _lic or "." * 16))
+FOOTER = ("""<div style="font-family:@HF@; width:100%; margin:0 15mm 0 18mm; display:flex; justify-content:space-between; align-items:flex-end; -webkit-print-color-adjust:exact;">
+<div style="font-size:6.5pt; color:#777; padding-bottom:0.5mm;">Engineering_Calculation_Report.pdf</div>""" + _SIG + "</div>")
+HEADER, FOOTER = HEADER.replace("@HF@", _HF).replace("@LOGO@", _LOGO), FOOTER.replace("@HF@", _HF)
+_BOT = 25                                           # bottom margin (mm): signature block of the designing engineer on every page
+_PH = round((297 - 27 - _BOT) * 96 / 25.4)          # printable height (CSS px) for the one-member-per-page fitting
+if META.get("rpt_font") == "mono": HEADER = HEADER.replace("#0b3c5d", "#000").replace("border-bottom:0.8px solid", "border-bottom:0.4pt solid").replace("#6b7b8c", "#444"); FOOTER = FOOTER.replace("#777", "#000")
 
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     br = p.chromium.launch(executable_path=rcenv.chrome(), args=["--allow-file-access-from-files"])
     pg = br.new_page()
-    pg.goto(rcenv.file_uri(P_DIR + "/report.html")); pg.wait_for_load_state("networkidle")
+    pg.goto(rcenv.file_uri(P_DIR + "/report.html"), timeout=180000)
+    try: pg.wait_for_load_state("networkidle", timeout=120000)          # big reports (many figures) take longer than the 30 s default
+    except Exception as _er: print("report: network idle not reached (%s) — printing anyway" % type(_er).__name__)
     # sheets marked .fit1 (one member per page) are scaled down when taller than the printable A4 area ; the PDF is checked and the
     # target tightened until every such sheet starts on its own page and the next sheet starts on the very next page
-    pg.emulate_media(media="print"); pg.set_viewport_size({"width": 669, "height": 971})
+    pg.emulate_media(media="print"); pg.set_viewport_size({"width": 669, "height": _PH})
     # data tables: the first all-<th> row becomes <thead> → repeated on every page and never left alone at the foot of a page
     pg.evaluate("""() => document.querySelectorAll('table.cs').forEach(t => { if (t.tHead) return; const r = t.rows[0];
         if (!r || r.querySelector('td') || t.rows.length < 2) return; const h = t.createTHead(); h.appendChild(r); })""")
@@ -1360,9 +1509,9 @@ with sync_playwright() as p:
     nfit = pg.evaluate("() => document.querySelectorAll('.fit1').length")
     PDF_ = P_DIR + "/out/Engineering_Calculation_Report.pdf"
     for fac in (0.92, 0.86, 0.80, 0.74):
-        pg.evaluate("""f => document.querySelectorAll('.fit1').forEach(el => { el.style.zoom = ''; const H = 971 * f, h = el.scrollHeight; if (h > H) el.style.zoom = (H / h).toFixed(3); })""", fac)
+        pg.evaluate("""f => document.querySelectorAll('.fit1').forEach(el => { el.style.zoom = ''; const H = f[1] * f[0], h = el.scrollHeight; if (h > H) el.style.zoom = (H / h).toFixed(3); })""", [fac, _PH])
         pg.pdf(path=PDF_, format="A4", print_background=True, display_header_footer=True, header_template=HEADER, footer_template=FOOTER,
-               margin=dict(top="27mm", bottom="13mm", left="18mm", right="15mm"))
+               margin=dict(top="27mm", bottom="%dmm" % _BOT, left="18mm", right="15mm"))
         heads = pg.evaluate("() => [...document.querySelectorAll('.fit1 h2')].map(h => h.textContent.trim().slice(0, 40))")
         doc = _pm.open(PDF_); txt = [" ".join(q.get_text().split()) for q in doc]; doc.close()
         _kT = next((k for k, t in enumerate(txt) if "สารบัญ" in t), -1); _kT2 = next((k for k, t in enumerate(txt) if k > _kT and "สรุปผลการตรวจสอบ" in t), _kT)
@@ -1379,7 +1528,7 @@ with sync_playwright() as p:
     pg.evaluate("ps => document.querySelectorAll('.tocpg').forEach(td => { const v = ps[+td.dataset.k]; td.textContent = v ? String(v) : '–'; })", tpg)
     if not NG_ALL:
         pg.pdf(path=PDF_, format="A4", print_background=True, display_header_footer=True, header_template=HEADER, footer_template=FOOTER,
-               margin=dict(top="27mm", bottom="13mm", left="18mm", right="15mm"))
+               margin=dict(top="27mm", bottom="%dmm" % _BOT, left="18mm", right="15mm"))
     if NG_ALL:                                # second pass: the summary table gets the page where each NG member is first shown after the summary page
         k0 = next((k for k, t in enumerate(txt) if "สรุปผลการตรวจสอบ" in t), 0)
         k0 = next((k - 1 for k in range(k0 + 1, len(txt)) if "1. ข้อกำหนดการออกแบบ" in txt[k]), k0)          # last page of the summary (it may run over pages)
@@ -1395,6 +1544,15 @@ with sync_playwright() as p:
         pgs = [_find(n_) for n_ in NG_ALL]
         pg.evaluate("ps => document.querySelectorAll('.ngpg').forEach(td => { const v = ps[+td.dataset.k]; td.textContent = v ? String(v) : '–'; })", pgs)
         pg.pdf(path=PDF_, format="A4", print_background=True, display_header_footer=True, header_template=HEADER, footer_template=FOOTER,
-               margin=dict(top="27mm", bottom="13mm", left="18mm", right="15mm"))
+               margin=dict(top="27mm", bottom="%dmm" % _BOT, left="18mm", right="15mm"))
+    if html_lat:
+        pg.goto(rcenv.file_uri(P_DIR + "/report_lat.html"), timeout=180000)
+        try: pg.wait_for_load_state("networkidle", timeout=120000)
+        except Exception: pass
+        pg.emulate_media(media="print")
+        pg.evaluate("""() => document.querySelectorAll('table.cs').forEach(t => { if (t.tHead) return; const r = t.rows[0];
+            if (!r || r.querySelector('td') || t.rows.length < 2) return; const h = t.createTHead(); h.appendChild(r); })""")
+        pg.pdf(path=LAT_PDF, format="A4", print_background=True, display_header_footer=True, header_template=HEADER.replace(META["doc"], "รายการคำนวณแรงลมและแรงแผ่นดินไหว", 1),
+               footer_template=FOOTER.replace("Engineering_Calculation_Report.pdf", "Wind_Seismic_Calculation_Report.pdf"), margin=dict(top="27mm", bottom="%dmm" % _BOT, left="18mm", right="15mm"))
     br.close()
 print("done")

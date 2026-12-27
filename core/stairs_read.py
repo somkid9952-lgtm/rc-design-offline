@@ -56,7 +56,27 @@ def _flights(T, k):
     return fl
 
 
-def detect(D, bbox, k, xf):
+def fkey(f):
+    """a flight's identity in model coordinates (to tell a flight already used by the stair of the level below)"""
+    return (f["d"], round(f["lo"], 1), round(f["hi"], 1), round(f["s0"], 1), round(f["s1"], 1))
+
+
+def mflights(D, bbox, k, xf):
+    """the flights of one plan in model coordinates (see detect)"""
+    T = _treads(D, bbox, k); F = _flights(T, k)
+    MF = []
+    for f in F:
+        if f["o"] == "x": p, q = xf(f["a"], f["c0"]), xf(f["b"], f["c1"])
+        else: p, q = xf(f["c0"], f["a"]), xf(f["c1"], f["b"])
+        lo_x, hi_x, lo_y, hi_y = min(p[0], q[0]), max(p[0], q[0]), min(p[1], q[1]), max(p[1], q[1]); run_y = f["o"] == "x"
+        MF.append(dict(d="y" if run_y else "x", lo=float(lo_x if run_y else lo_y), hi=float(hi_x if run_y else hi_y), s0=float(lo_y if run_y else lo_x), s1=float(hi_y if run_y else hi_x), n=f["n"], F=f))
+    return [f for f in MF if f["hi"] - f["lo"] >= 0.6]
+
+
+def detect(D, bbox, k, xf, mates=None, skip=None):
+    """mates: flights of the plan of the level above (mflights) — a flight of this plan with no partner of its own is paired with one of them
+    (the plan of a storey often draws only the lower flight in full and the upper one cut by a break line ; the plan above draws the upper flight) ;
+    the flights so used are returned in rec["used"] (fkey) so the level above does not take them for a stair of its own.  skip: fkeys to leave out."""
     T = _treads(D, bbox, k); F = _flights(T, k)
     if not F: return []
     x0, y0, x1, y1 = bbox
@@ -72,8 +92,8 @@ def detect(D, bbox, k, xf):
         run_y = abs((lo_y - hi_y)) > abs(hi_x - lo_x) if f["o"] == "x" else False
         run_y = f["o"] == "x"                               # drawing y ↔ model y (flipped), drawing x ↔ model x
         MF.append(dict(d="y" if run_y else "x", lo=lo_x if run_y else lo_y, hi=hi_x if run_y else hi_y, s0=lo_y if run_y else lo_x, s1=hi_y if run_y else hi_x, n=f["n"], F=f))
-    MF = [f for f in MF if f["hi"] - f["lo"] >= 0.6]
-    res = []; left = list(range(len(MF)))
+    MF = [f for f in MF if f["hi"] - f["lo"] >= 0.6 and not (skip and fkey(f) in skip)]
+    res = []; left = list(range(len(MF))); used_up = set()
     def ends(f):                                            # the two end points on the walking line
         m = (f["lo"] + f["hi"]) / 2
         return ((m, f["s0"]), (m, f["s1"])) if f["d"] == "y" else ((f["s0"], m), (f["s1"], m))
@@ -92,8 +112,17 @@ def detect(D, bbox, k, xf):
             if g["d"] != f["d"]:
                 ef, eg = ends(f), ends(g)
                 if min(math.hypot(a[0] - b[0], a[1] - b[1]) for a in ef for b in eg) <= max(f["hi"] - f["lo"], g["hi"] - g["lo"]) + 0.6: mate = (j, "L"); break
-        fs = [f] + ([MF[mate[0]]] if mate else [])
+        upm = None
+        if mate is None and mates:                           # partner drawn in the plan of the level above
+            for g in mates:
+                if fkey(g) in used_up: continue
+                if g["d"] == f["d"] and min(f["s1"], g["s1"]) - max(f["s0"], g["s0"]) > 0.3 and (0 <= g["lo"] - f["hi"] <= 0.8 or 0 <= f["lo"] - g["hi"] <= 0.8): upm = (g, "U"); break
+                if g["d"] != f["d"]:
+                    ef, eg = ends(f), ends(g)
+                    if min(math.hypot(a[0] - b[0], a[1] - b[1]) for a in ef for b in eg) <= max(f["hi"] - f["lo"], g["hi"] - g["lo"]) + 0.6: upm = (g, "L"); break
+        fs = [f] + ([MF[mate[0]]] if mate else []) + ([upm[0]] if upm else [])
         if mate: left.remove(mate[0])
+        if upm: used_up.add(fkey(upm[0])); mate = (None, upm[1])
         # bottom end: the flight end nearest to an UP text (else farthest from a DN text) ; flight 1 = the flight owning it
         cand = [(fi, e) for fi, ff in enumerate(fs) for e in ends(ff)]
         sc = []
@@ -102,6 +131,8 @@ def detect(D, bbox, k, xf):
             sc.append(((u if u is not None else 9.0) - (0 if dn is None else 0) , fi, e))
         up_known = any(near_txt(e, UP_RX) is not None or near_txt(e, DN_RX) is not None for _, e in cand)
         sc.sort(key=lambda t: t[0]); _, fi, start = sc[0]
+        if upm:                                              # lower flight from this plan = flight 1 ; it starts at its end away from the upper flight
+            fi = 0; eg = ends(fs[1]); start = max(ends(fs[0]), key=lambda e: min(math.hypot(e[0] - b[0], e[1] - b[1]) for b in eg))
         f1 = fs[fi]; f2 = fs[1 - fi] if len(fs) > 1 else None
         e1 = ends(f1); top1 = e1[1] if e1[0] == start else e1[0]
         w = min(ff["hi"] - ff["lo"] for ff in fs)
@@ -113,14 +144,25 @@ def detect(D, bbox, k, xf):
         xs = [v for ff in fs for v in ((ff["lo"], ff["hi"]) if ff["d"] == "y" else (ff["s0"], ff["s1"]))]
         ys = [v for ff in fs for v in ((ff["s0"], ff["s1"]) if ff["d"] == "y" else (ff["lo"], ff["hi"]))]
         box = [min(xs), min(ys), max(xs), max(ys)]
-        if typ in ("U", "L"):                                # the landing beyond the top of flight 1
+        if typ == "U":                                       # the landing beyond the top of flight 1 (an L's flights already enclose its corner landing)
             dv = (top1[0] - start[0], top1[1] - start[1]); L_ = math.hypot(*dv) or 1.0; ext = (dv[0] / L_ * w, dv[1] / L_ * w)
             box = [min(box[0], box[0] + ext[0]), min(box[1], box[1] + ext[1]), max(box[2], box[2] + ext[0]), max(box[3], box[3] + ext[1])]
         rec = dict(type=typ, x1=round(start[0], 3), y1=round(start[1], 3), x2=round(end[0], 3), y2=round(end[1], 3), w=round(w, 2),
-                   flights=len(fs), treads=sum(ff["n"] - 1 for ff in fs), box=[round(v, 3) for v in box], up_known=up_known)
+                   flights=len(fs), treads=sum(ff["n"] - 1 for ff in fs), risers=sum(ff["n"] for ff in fs), box=[round(v, 3) for v in box], up_known=up_known or bool(upm),
+                   used=[fkey(upm[0])] if upm else [], upper=bool(upm),
+                   rects=[[round(v, 3) for v in ((ff["lo"], ff["s0"], ff["hi"], ff["s1"]) if ff["d"] == "y" else (ff["s0"], ff["lo"], ff["s1"], ff["hi"]))] for ff in fs])
         if typ == "U":
             try: rec.update(_u_box(D, bbox, k, xf, fs, fi if not up_known else None, up_known, start))
             except Exception: pass
+        elif typ == "L":                                     # the stair well for stairs.geometry_box: flights + landing ; flight 1 on the "side" of the box across its run
+            d1 = f1["d"]; dv = (top1[0] - start[0], top1[1] - start[1]); s1_ = 1 if (dv[0] if d1 == "x" else dv[1]) > 0 else -1
+            gx = [v for ff in fs for v in ((ff["lo"], ff["hi"]) if ff["d"] == "y" else (ff["s0"], ff["s1"]))]; gy = [v for ff in fs for v in ((ff["s0"], ff["s1"]) if ff["d"] == "y" else (ff["lo"], ff["hi"]))]
+            gb = [min(gx), min(gy), max(gx), max(gy)]
+            alo = gb[1] if d1 == "x" else gb[0]
+            e2 = ends(f2); far2 = max(e2, key=lambda e: math.hypot(e[0] - top1[0], e[1] - top1[1])); near2 = min(e2, key=lambda e: math.hypot(e[0] - top1[0], e[1] - top1[1]))
+            d2 = f2["d"]; s2_ = 1 if ((far2[0] - near2[0]) if d2 == "x" else (far2[1] - near2[1])) > 0 else -1
+            rec.update(geom_box=[round(v, 3) for v in gb], up=d1 + ("+" if s1_ > 0 else "-"), up2=d2 + ("+" if s2_ > 0 else "-"), side="lo" if abs(f1["lo"] - alo) < 0.05 else "hi", n1=int(f1["n"]),
+                       **({"w2": round(f2["hi"] - f2["lo"], 2)} if abs((f2["hi"] - f2["lo"]) - (f1["hi"] - f1["lo"])) > 0.05 else {}))
         elif typ == "straight":
             f_ = fs[0]; e_ = ends(f_); far_ = e_[1] if e_[0] == start else e_[0]
             rec.update(geom_box=[round(v, 3) for v in ((f_["lo"], f_["s0"] - (f_["F"].get("step", 0.25) * k if False else 0), f_["hi"], f_["s1"]) if f_["d"] == "y" else (f_["s0"], f_["lo"], f_["s1"], f_["hi"]))],
@@ -182,8 +224,15 @@ def _u_box(D, bbox, k, xf, fs, fi_text, up_known, start_text):
     return dict(geom_box=[round(v, 3) for v in gb], up=up, side=side, gap=round(min(gap, 0.6), 3), land_depth=round(Ld, 3))
 
 
-def spurious_lines(lines, box, cols, tol=0.15):
-    """beam lines the reader took from the stair outline: ≥ 80 % inside the stair box and not running column to column"""
+def spurious_lines(lines, box, cols, tol=0.15, rects=None):
+    """beam lines the reader took from the stair outline: ≥ 80 % inside the stair box and not running column to column ;
+    rects (an L stair: one per flight): the line must be ≥ 80 % inside one flight — the empty corner of an L's box keeps its beams"""
+    if rects:
+        out = []
+        for r in rects:
+            for q in spurious_lines(lines, r, cols, tol):
+                if q not in out: out.append(q)
+        return out
     bx0, by0, bx1, by1 = box[0] - tol, box[1] - tol, box[2] + tol, box[3] + tol; out = []
     for l in lines:
         if l["orient"] == "x":

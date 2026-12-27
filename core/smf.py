@@ -44,7 +44,7 @@ def column(c, fc, fyt, cover, Lu_m, Ve_beams=0.0):
     """one column (engine COLUMNS item, upper column) → SMF checks 18.7 (dimensions, ρ, confinement Ash / spacing / lo, capacity shear)"""
     S = c["sec"]; b, h = min(S["b"], S["h"]), max(S["b"], S["h"]); Ag = b * h; As = S["n"] * BA[S["db"]]
     bc = b - 2 * cover; hc = h - 2 * cover; Ach = bc * hc
-    nleg = 2 if S["n"] <= 4 else 3                                    # 4 bars → closed hoop (2 legs) ; 8+ bars → hoop + cross tie
+    nleg = max(2 if S["n"] <= 4 else 3, int(c.get("tp_legs", 2)))     # 4 bars → closed hoop (2 legs) ; more → hoop + cross ties (legs of the tie pattern)
     hx = (bc - S["db"] / 10) / (nleg - 1) if nleg > 1 else bc
     so = min(max(10 + (35 - hx) / 3, 10.0), 15.0)
     s0 = min(b / 4, 6 * S["db"] / 10, so)

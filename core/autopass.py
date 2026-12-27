@@ -57,15 +57,17 @@ def beam_fix(s, D, E, tries, grow, mx=25, kA=1.0):
             A_ = lambda q: (q[0] * BAR_A.get(int(q[1]), 0) * kA) if q else 0.0
             bot = bars(max(as_req(s["Mpos"], b, d, fc, fy) * 1.05, Amin, A_(s.get("bot")), A_(s.get("bot_req"))), b, sd, cv, mx)     # never less steel than the
             top = bars(max(as_req(Mn_, b, d, fc, fy) * 1.05, Amin, A_(s.get("top")), A_(s.get("top_req"))), b, sd, cv, mx)       # engine's own design (torsion Al)
-            if bot and top:
-                Vc = 0.53 * math.sqrt(fc) * b * d; Vs = max(float(s["Vu"]) / 0.85 - Vc, 0.0); Av = 2 * BAR_A[sd]
-                st0 = s.get("stir") or {}
-                sp = min(d / 2.0, 30.0, Av * fys * d / Vs if Vs > 0 else 99.0, float(s.get("s_req") or 99.0) * (BAR_A[sd] / BAR_A[int(s.get("sd") or 9)]),
-                         float(st0.get("s", 99.0) if isinstance(st0, dict) else 99.0) * (BAR_A[sd] / BAR_A[int(s.get("sd") or 9)]))
+            for nl in (2, 3, 4):                 # one hoop → hoop + crosstie → two hoops, before the section grows
+                if not (bot and top) or (nl > 2 and min(top[0], bot[0]) < nl): continue
+                Vc = 0.53 * math.sqrt(fc) * b * d; Vs = max(float(s["Vu"]) / 0.85 - Vc, 0.0); Av = nl * BAR_A[sd]
+                st0 = s.get("stir") or {}; Av0 = int(s.get("nl") or 2) * BAR_A[int(s.get("sd") or 9)]
+                sp = min(d / 2.0, 30.0, Av * fys * d / Vs if Vs > 0 else 99.0, float(s.get("s_req") or 99.0) * (Av / Av0),
+                         float(st0.get("s", 99.0) if isinstance(st0, dict) else 99.0) * (Av / Av0))
                 sp = math.floor(sp / 2.5) * 2.5
                 if sp >= 7.5:
                     tor = list(s.get("tor") or (0, 12))
                     v = dict(b=int(round(b)), h=int(round(h)), top=top, bot=bot, top2=[0, 12], bot2=[0, 12], tor=[int(tor[0]), int(tor[1])], sd=sd, s=round(sp / 100.0, 3))
+                    if nl > 2: v["nl"] = nl
                     if s.get("cut") in (3, 4): v["cut"] = int(s["cut"])
                     return v
             if h < 100 - 1e-9: h += 5          # bars / stirrups do not fit: deeper, then wider
@@ -104,7 +106,7 @@ def keep_sec(s, **kw):
     """the span's present section as an edits.sec entry, with the changes kw"""
     st = s.get("stir") or {}; t2 = s.get("top2") or (0, 12); b2 = s.get("bot2") or (0, 12); tor = s.get("tor") or (0, 12)
     v = dict(b=int(round(float(s["b"]))), h=int(round(float(s["h"]))), top=[int(s["top"][0]), int(s["top"][1])], bot=[int(s["bot"][0]), int(s["bot"][1])],
-             top2=[int(t2[0]), int(t2[1])], bot2=[int(b2[0]), int(b2[1])], tor=[int(tor[0]), int(tor[1])], sd=int(s.get("sd") or 6),
+             top2=[int(t2[0]), int(t2[1])], bot2=[int(b2[0]), int(b2[1])], tor=[int(tor[0]), int(tor[1])], sd=int(s.get("sd") or 6), nl=int(s.get("nl") or 2),
              s=round(float(st.get("s", 15.0) if isinstance(st, dict) else 15.0) / 100.0, 3))
     if s.get("cut") in (3, 4): v["cut"] = int(s["cut"])
     v.update(kw); return v
@@ -182,7 +184,7 @@ def run(maxit=8):
                 v = beam_fix(s, D, E, t, grow=not (ed and t == 1) and not (det_ and all(k_ in why_ for k_ in ("รายละเอียด",)) and ";" not in why_), mx=mx_, kA=1.15 if det1_ and min(int(s["top"][1]), int(s["bot"][1])) <= 12 else 1.0)
                 if not v: left.append(g); continue
                 E.setdefault("sec", {})[sid] = v; n += 1
-                log.append("คาน %s: %dx%d → %dx%d ซม. บน %d-DB%d ล่าง %d-DB%d ปลอก RB%d@%.3f (%s)" % (sid, s["b"], s["h"], v["b"], v["h"], v["top"][0], v["top"][1], v["bot"][0], v["bot"][1], v["sd"], v["s"], g.get("why", "")))
+                log.append("คาน %s: %dx%d → %dx%d ซม. บน %d-DB%d ล่าง %d-DB%d ปลอก RB%d@%.3f%s (%s)" % (sid, s["b"], s["h"], v["b"], v["h"], v["top"][0], v["top"][1], v["bot"][0], v["bot"][1], v["sd"], v["s"], {3: " 3 ขา", 4: " 2 ปลอก 4 ขา"}.get(v.get("nl", 2), ""), g.get("why", "")))
             elif cat in ("col", "f3d", "smf") and gid.replace("-smf", "").replace("-fire", "") in cols:
                 cid = gid.replace("-smf", "").replace("-fire", ""); c = cols[cid]
                 ped = (c.get("ratio_p") or 0) > 1 and not ((c.get("ratio_c") or 0) > 1) and not c.get("planted")

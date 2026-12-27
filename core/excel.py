@@ -220,6 +220,14 @@ cols3 = ["เสา", "Type", "b (ม.)", "h (ม.)", "ความสูงช�
          "เหล็กยืน (เส้น)", "เหล็กยืน", "ยาว/เส้น (ม.) = H+0.30", "น.น.เหล็กยืน (กก.)", "ปลอก (ตัว)", "ยาว/ตัว (ม.)", "น.น.ปลอก (กก.)", "ระยะปลอก (ม.)", "ปลอก"]
 hdr(ws3, 5, cols3, [8, 7] + [11] * 16)
 r = 6
+def _tie_x(q, r):
+    """+ crossties / diamond / inner hoops of a tie set (engine.tie_coef A·b' + B·h' + K·hook + Dg·diamond)"""
+    A, B, K, Dg = q.get("tcoef") or (0, 0, 0, 0); t = ""
+    if A: t += "+%g*(C{r}-2*$C$3)" % round(A, 4)
+    if B: t += "+%g*(D{r}-2*$C$3)" % round(B, 4)
+    if Dg: t += "+%g*4*SQRT(((C{r}-2*$C$3)/2)^2+((D{r}-2*$C$3)/2)^2)" % Dg
+    if K: t += "+%g*0.075" % K
+    return t.format(r=r)
 for q in QTO["column"]:
     for j, x in enumerate([q["id"], q["type"], q["b"], q["hh"], q["H"], q["hrb"]]):
         put(ws3, r, j + 1, x, "0.00" if j > 1 else None, fIn if j > 1 else None)
@@ -228,7 +236,7 @@ for q in QTO["column"]:
     put(ws3, r, 10, q["n"], "0", fIn); put(ws3, r, 11, "DB%d" % q["db"], None, fIn)
     put(ws3, r, 12, ("=E{r}+0.30" + ("+%g" % ((NSTORY - 1) * 40 * q["db"] / 1000.0) if NSTORY > 1 else "")).format(r=r), "0.00");      # + one lap 40db at every floor above put(ws3, r, 13, "=J{r}*L{r}*{w}".format(r=r, w=W("K%d" % r)), "0.00")
     put(ws3, r, 17, q["ts"], "0.000", fIn); put(ws3, r, 18, "RB%d" % q["td"], None, fIn)
-    put(ws3, r, 14, zone_f("G%d" % r, "Q%d" % r, q), "0"); put(ws3, r, 15, "=2*((C{r}-2*$C$3)+(D{r}-2*$C$3))+2*0.075".format(r=r), "0.000")
+    put(ws3, r, 14, zone_f("G%d" % r, "Q%d" % r, q), "0"); put(ws3, r, 15, "=2*((C{r}-2*$C$3)+(D{r}-2*$C$3))+2*0.075".format(r=r) + _tie_x(q, r), "0.000")      # + crossties / diamond / inner hoops
     put(ws3, r, 16, "=N{r}*O{r}*VLOOKUP(R{r},{rg},4,FALSE)".format(r=r, rg=REF_RANGE), "0.00")
     r += 1
 FT3 = r
@@ -269,7 +277,8 @@ for q in QTO["beam"]:
     put(ws4, r, 19, "=G{r}+2*$H$3*VALUE(MID(R{r},3,2))/1000".format(r=r), "0.000")
     put(ws4, r, 20, "=Q{r}*S{r}*{w}".format(r=r, w=W("R%d" % r)), "0.00")
     put(ws4, r, 21, q["ss"], "0.000", fIn); put(ws4, r, 22, zone_f("I%d" % r, "U%d" % r, q), "0")
-    put(ws4, r, 23, "=2*((E{r}-2*$C$3)+(F{r}-2*$C$3))+2*$M$3".format(r=r), "0.000")
+    _inner = {3: "+(F{r}-2*$C$3)+2*$M$3", 4: "+2*((E{r}-2*$C$3)/3+(F{r}-2*$C$3))+2*$M$3"}.get(q.get("nl", 2), "").format(r=r)      # crosstie / inner hoop
+    put(ws4, r, 23, "=2*((E{r}-2*$C$3)+(F{r}-2*$C$3))+2*$M$3".format(r=r) + _inner, "0.000")
     put(ws4, r, 37, "RB%d" % q.get("sd", 6), None, fIn)
     put(ws4, r, 24, "=V{r}*W{r}*VLOOKUP(AK{r},{rg},4,FALSE)".format(r=r, rg=REF_RANGE), "0.00")
     hl = YF if (q.get("n2t", 0) or q.get("n2b", 0)) else None
@@ -359,7 +368,7 @@ STR_ROW = None
 if STAIR_DES:
     sr = sr5 + 8
     ws5.cell(sr, 1, "บันได ค.ส.ล. (จากหน้าโมเดล 3D)").font = fBb
-    for j, h in enumerate(["บันได", "ชนิด", "ลูกตั้ง (ม.)", "ลูกนอน (ม.)", "กว้าง (ม.)", "ท้องบันได (ม.)", "คอนกรีต (ลบ.ม.)", "ไม้แบบ (ตร.ม.)", "DB12 ยาว (ม.)", "RB9 ยาว (ม.)", "DB12 (กก.)", "RB9 (กก.)"]):
+    for j, h in enumerate(["บันได", "ชนิด", "ลูกตั้ง (ม.)", "ลูกนอน (ม.)", "กว้าง (ม.)", "ท้องบันได (ม.)", "คอนกรีต (ลบ.ม.)", "ไม้แบบ (ตร.ม.)", "DB12 ยาว (ม.)", "RB9 ยาว (ม.)", "DB12 (กก.)", "RB9 (กก.)", "DB16 ยาว (ม.)", "DB16 (กก.)", "RB6 ยาว (ม.)", "RB6 (กก.)", "DB20 ยาว (ม.)", "DB20 (กก.)"]):
         put(ws5, sr + 1, j + 1, h, font=fH, fill=HF, al=CEN)
     rr = sr + 2
     for d in STAIR_DES:
@@ -367,10 +376,16 @@ if STAIR_DES:
             put(ws5, rr, j + 1, v, "0.000" if j >= 2 else None, fIn if j >= 2 else None)
         put(ws5, rr, 11, '=I{r}*VLOOKUP("DB12",{rg},4,FALSE)'.format(r=rr, rg=REF_RANGE), "0.00")
         put(ws5, rr, 12, '=J{r}*VLOOKUP("RB9",{rg},4,FALSE)'.format(r=rr, rg=REF_RANGE), "0.00")
+        put(ws5, rr, 13, d["q"].get("L16", 0.0), "0.000", fIn)
+        put(ws5, rr, 14, '=M{r}*VLOOKUP("DB16",{rg},4,FALSE)'.format(r=rr, rg=REF_RANGE), "0.00")
+        put(ws5, rr, 15, d["q"].get("L6", 0.0), "0.000", fIn)             # landing beam stirrups + post ties
+        put(ws5, rr, 16, '=O{r}*VLOOKUP("RB6",{rg},4,FALSE)'.format(r=rr, rg=REF_RANGE), "0.00")
+        put(ws5, rr, 17, d["q"].get("L20", 0.0), "0.000", fIn)
+        put(ws5, rr, 18, '=Q{r}*VLOOKUP("DB20",{rg},4,FALSE)'.format(r=rr, rg=REF_RANGE), "0.00")
         rr += 1
     STR_ROW = rr
     put(ws5, rr, 1, "รวม", font=fBb, fill=GF)
-    for c in (7, 8, 11, 12): put(ws5, rr, c, "=SUM(%s%d:%s%d)" % (CL(c), sr + 2, CL(c), rr - 1), "#,##0.000", fBb, GF)
+    for c in (7, 8, 11, 12, 14, 16, 18): put(ws5, rr, c, "=SUM(%s%d:%s%d)" % (CL(c), sr + 2, CL(c), rr - 1), "#,##0.000", fBb, GF)
 
 CS_ROW = None
 if QTO["cs"]:
@@ -487,14 +502,39 @@ if QTO.get("swall"):
         put(ws9, r, 8, "=B{r}*C{r}*D{r}".format(r=r), "0.000"); put(ws9, r, 9, "=2*(B{r}+C{r})*D{r}".format(r=r), "0.000"); put(ws9, r, 10, round(q["L16"], 3), "0.000", fIn)
         put(ws9, r, 11, '=J{r}*VLOOKUP("DB{d}",{rg},4,FALSE)'.format(r=r, d=int(q.get("db") or 16), rg=REF_RANGE), "0.00");      # the cap's bar size (designed or the user's) put(ws9, r, 12, "=MAX(0,E{r}-H{r}-G{r}-F{r})".format(r=r), "0.000")
         put(ws9, r, 13, int(q.get("npile") or 0), "0", fIn); put(ws9, r, 14, round(q.get("pit") or 0.0, 2), "0.00", fIn)      # piles under the wall / core cap ; lift pit depth
+        put(ws9, r, 15, "DB%d" % int(q.get("tdb") or 12), None, fIn); put(ws9, r, 16, round(q.get("Ltop") or 0.0, 3), "0.000", fIn); put(ws9, r, 17, '=P{r}*VLOOKUP(O{r},{rg},4,FALSE)'.format(r=r, rg=REF_RANGE), "0.00")      # top mesh
         r += 1
     put(ws9, r, 1, "รวมฐานราก", font=fBb, fill=GF)
-    ws9.cell(r0 - 1, 13, "เสาเข็ม (ต้น)"); ws9.cell(r0 - 1, 14, "บ่อลิฟต์ลึก (ม.)")
+    ws9.cell(r0 - 1, 13, "เสาเข็ม (ต้น)"); ws9.cell(r0 - 1, 14, "บ่อลิฟต์ลึก (ม.)"); ws9.cell(r0 - 1, 15, "เหล็กบน"); ws9.cell(r0 - 1, 16, "เหล็กบน ยาว (ม.)"); ws9.cell(r0 - 1, 17, "เหล็กบน (กก.)")
+    put(ws9, r, 17, "=SUM(Q%d:Q%d)" % (r0, r - 1), "#,##0.00", fBb, GF); SW_TOT["f17"] = "'09_ShearWall_Backup'!Q%d" % r
     for c_ in range(5, 14):
         if c_ == 10: continue
         put(ws9, r, c_, "=SUM(%s%d:%s%d)" % (CL(c_), r0, CL(c_), r - 1), "#,##0.00", fBb, GF); SW_TOT["f%d" % c_] = "'09_ShearWall_Backup'!%s%d" % (CL(c_), r)
     ws9.cell(r + 2, 1, "สูตร: คอนกรีตผนัง = lw × t × hw (หลังฐานรากถึงหลังคา) ; ไม้แบบ 2 หน้า + ปลายผนัง ; เหล็กตั้งยาว hw + ฝังฐาน 0.30 ม. + ต่อทาบ 40db ทุกชั้น ; "
-                       "เหล็กนอนยาว lw − 2 ระยะหุ้ม + งอขอ 2×12db ; ปลอกขอบผนังพิเศษช่วงสูง max(lw, Mu/4Vu) ; ฐานรากผนัง: เหล็ก DB16 ล่าง 2 ทาง").font = Font(name=FN, size=9, italic=True)
+                       "เหล็กนอนยาว lw − 2 ระยะหุ้ม + งอขอ 2×12db ; ปลอกขอบผนังพิเศษช่วงสูง max(lw, Mu/4Vu) ; ฐานรากผนัง: เหล็กล่าง 2 ทาง + เหล็กบน 2 ทาง (พื้นบ่อลิฟต์/แพ ≥ 0.0009bh ต่อหน้า)").font = Font(name=FN, size=9, italic=True)
+
+PL_TOT = {}
+if QTO.get("pool"):                                   # swimming pools (pool.py): walls + base, bars by diameter, waterproofing, water stop
+    wsP = wb.create_sheet("10_Pool_Backup")
+    title(wsP, "10 วิธีคิดถอดปริมาณสระว่ายน้ำ (ผนัง + พื้นสระ ค.ส.ล. กันซึม)")
+    _dbs = sorted({d for q in QTO["pool"] for d in q["rebar_db"]})
+    hdr(wsP, 5, ["สระ", "ระดับ", "Lx (ม.)", "Ly (ม.)", "สูงผนัง H (ม.)", "ผนังหนา (ม.)", "พื้นหนา (ม.)", "คอนกรีตผนัง (ลบ.ม.)", "คอนกรีตพื้น (ลบ.ม.)", "ไม้แบบ (ตร.ม.)",
+                 "กันซึม (ตร.ม.)", "Water stop (ม.)"] + ["DB%d (กก.)" % d for d in _dbs], [8, 7, 9, 9, 9, 9, 9, 12, 12, 11, 11, 11] + [11] * len(_dbs))
+    r = 6
+    for q in QTO["pool"]:
+        put(wsP, r, 1, q["id"]); put(wsP, r, 2, q["lev"], "0", fIn)
+        for c_, v_ in ((3, q["Lx"]), (4, q["Ly"]), (5, q["H"]), (6, q["tw"]), (7, q["tb"])): put(wsP, r, c_, round(v_, 3), "0.000", fIn)
+        put(wsP, r, 8, "=2*(C{r}+D{r})*F{r}*E{r}".format(r=r), "0.000"); put(wsP, r, 9, "=(C{r}+F{r})*(D{r}+F{r})*G{r}".format(r=r), "0.000")
+        put(wsP, r, 10, "=4*(C{r}+D{r})*E{r}+C{r}*D{r}".format(r=r), "0.00")
+        put(wsP, r, 11, "=(C{r}-F{r})*(D{r}-F{r})+2*((C{r}-F{r})+(D{r}-F{r}))*E{r}".format(r=r), "0.00"); put(wsP, r, 12, "=2*((C{r}-F{r})+(D{r}-F{r}))".format(r=r), "0.00")
+        for k_, d_ in enumerate(_dbs): put(wsP, r, 13 + k_, round(q["rebar_db"].get(d_, 0.0), 2), "#,##0.00", fIn)
+        r += 1
+    put(wsP, r, 1, "รวม", font=fBb, fill=GF)
+    for c_ in list(range(8, 13)) + [13 + k_ for k_ in range(len(_dbs))]:
+        put(wsP, r, c_, "=SUM(%s6:%s%d)" % (CL(c_), CL(c_), r - 1), "#,##0.00", fBb, GF); PL_TOT[c_] = "'10_Pool_Backup'!%s%d" % (CL(c_), r)
+    PL_TOT["dbs"] = _dbs
+    wsP.cell(r + 2, 1, "สูตร: คอนกรีตผนัง = 2(Lx+Ly)·t·H (ศูนย์กลางผนัง) ; พื้น = (Lx+t)(Ly+t)·tb ; ไม้แบบ 2 หน้าผนัง + ท้องพื้น ; กันซึมผิวใน (พื้น + ผนัง) ; "
+                         "Water stop รอยต่อพื้น-ผนัง ; เหล็กตามการออกแบบ ACI 350 (ทาบ 40db ทุก 6 ม., เหล็กยืนยึดฐาน 0.60 ม.)")
 
 # ================================================================ 00 BOQ
 ws0 = wb.create_sheet("00_BOQ_Summary", 0)
@@ -574,6 +614,9 @@ CATS = [
         ("ไม้แบบบันได", "ตร.ม.", "=%s!H%d" % (S5, STR_ROW), "FORM", 280, 220),
         ("เหล็กเสริม DB12 (SD" + "%d" % (MAT["fy"] / 100) + ") บันได", "กก.", "=%s!K%d" % (S5, STR_ROW), "DB12", 24.5, 3.5),
         ("เหล็กเสริม RB9 (SR24) บันได", "กก.", "=%s!L%d" % (S5, STR_ROW), "RB9", 26, 4)] if STR_ROW else []) + ([
+        ("เหล็กเสริม DB16 (SD" + "%d" % (MAT["fy"] / 100) + ") บันได", "กก.", "=%s!N%d" % (S5, STR_ROW), "DB16", 24.5, 3.5)] if STR_ROW and any(d_["q"].get("L16", 0) > 0 for d_ in STAIR_DES) else []) + ([
+        ("เหล็กปลอก RB6 (SR24) คาน/เสาชานพักบันได", "กก.", "=%s!P%d" % (S5, STR_ROW), "RB6", 26, 4)] if STR_ROW and any(d_["q"].get("L6", 0) > 0 for d_ in STAIR_DES) else []) + ([
+        ("เหล็กเสริม DB20 (SD" + "%d" % (MAT["fy"] / 100) + ") บันได", "กก.", "=%s!R%d" % (S5, STR_ROW), "DB20", 24.5, 3.5)] if STR_ROW and any(d_["q"].get("L20", 0) > 0 for d_ in STAIR_DES) else []) + ([
         ("คอนกรีตพื้นหลังคา Flat Slab หนา %.3f ม.%s f'c %g ksc" % (FLAT["t"], " + drop panel" if FLAT["head"] == "drop" else "", MAT["fc"]), "ลบ.ม.", round(SUM["flat"]["conc"], 3), "CON", 2350, 450),
         ("ไม้แบบพื้นหลังคา Flat Slab (ท้อง + ขอบ + แป้นหัวเสา)", "ตร.ม.", round(SUM["flat"]["form"], 3), "FORM", 280, 200),
     ] + [("เหล็กเสริม DB%d (SD%d) พื้นหลังคา Flat Slab" % (db_, MAT["fy"] / 100), "กก.", round(kg_, 2), "DB%d" % db_, 24.5, 3.5)
@@ -610,11 +653,21 @@ if SW_TOT:                                           # structural walls / lift c
         ("ฐานรากผนัง: ขุดดิน", "ลบ.ม.", "=" + SW_TOT["f5"], "EXC", 0, 120), ("ฐานรากผนัง: ทรายหยาบรองพื้นหนา 5 ซม.", "ลบ.ม.", "=" + SW_TOT["f6"], "SAND", 500, 100),
         ("ฐานรากผนัง: คอนกรีตหยาบหนา 5 ซม.", "ลบ.ม.", "=" + SW_TOT["f7"], "LEAN", 1900, 350),
         ("คอนกรีตโครงสร้างฐานรากผนัง f'c %g ksc" % MAT["fc"], "ลบ.ม.", "=" + SW_TOT["f8"], "CON", 2350, 450), ("ไม้แบบฐานรากผนัง", "ตร.ม.", "=" + SW_TOT["f9"], "FORM", 280, 180),
-        ("เหล็กเสริม DB16 (SD%d) ฐานรากผนัง" % (MAT["fy"] / 100), "กก.", "=" + SW_TOT["f11"], "DB16", 24.5, 3.5), ("ฐานรากผนัง: ดินถมกลับบดอัด", "ลบ.ม.", "=" + SW_TOT["f12"], "EXC", 0, 100),
+        ("เหล็กเสริม DB16 (SD%d) ฐานรากผนัง" % (MAT["fy"] / 100), "กก.", "=" + SW_TOT["f11"], "DB16", 24.5, 3.5),
+        ("เหล็กเสริมบน (SD%d) ฐานรากผนัง/พื้นบ่อลิฟต์" % (MAT["fy"] / 100), "กก.", "=" + SW_TOT["f17"], "DB12", 24.5, 3.5), ("ฐานรากผนัง: ดินถมกลับบดอัด", "ลบ.ม.", "=" + SW_TOT["f12"], "EXC", 0, 100),
         ("คอนกรีตผนังรับแรงเฉือน/แกนลิฟต์ f'c %g ksc" % MAT["fc"], "ลบ.ม.", "=" + SW_TOT[6], "CON", 2350, 550), ("ไม้แบบผนัง 2 หน้า (รวมปลายผนัง)", "ตร.ม.", "=" + SW_TOT[7], "FORM", 300, 220)] +
         [("เหล็กเสริม %s (SD%d) ผนัง" % (nm_, MAT["fy"] / 100), "กก.", "=" + SW_TOT[c_], nm_ if nm_ != "DB25" else "DB20", 24.5, 3.5) for c_, nm_ in ((20, "DB12"), (21, "DB16"), (22, "DB20"), (23, "DB25"))
          if any((q["dbv"] == int(nm_[2:]) or q["dbb"] == int(nm_[2:]) or q["dbh"] == int(nm_[2:]) or q["dbe"] == int(nm_[2:])) for q in QTO["swall"])] +
         ([("เหล็กเสริม RB9 (SR24) ผนัง (เหล็กนอน/ปลอกขอบ)", "กก.", "=" + SW_TOT[24], "RB9", 26, 4)] if any(9 in (q["dbh"], q["dbe"]) for q in QTO["swall"]) else [])))
+if PL_TOT:                                           # swimming pools → category 8
+    _fcp = max(p_["fc"] for p_ in POOLS)
+    CATS.append(("8", "งานสระว่ายน้ำ ค.ส.ล. กันซึม (ACI 350)", [
+        ("คอนกรีตกันซึมผนังสระ f'c %g ksc (w/c ≤ 0.45 + สารกันซึม)" % _fcp, "ลบ.ม.", "=" + PL_TOT[8], "CON", 2650, 600),
+        ("คอนกรีตกันซึมพื้นสระ f'c %g ksc" % _fcp, "ลบ.ม.", "=" + PL_TOT[9], "CON", 2650, 500),
+        ("ไม้แบบผนัง 2 หน้า + ท้องพื้นสระ", "ตร.ม.", "=" + PL_TOT[10], "FORM", 300, 220)] +
+        [("เหล็กเสริม DB%d (SD%d) สระ" % (d_, MAT["fy"] / 100), "กก.", "=" + PL_TOT[13 + k_], "DB%d" % min(d_, 20), 24.5, 3.5) for k_, d_ in enumerate(PL_TOT["dbs"])] +
+        [("Water stop PVC 6\" รอยต่อพื้น-ผนัง", "ม.", "=" + PL_TOT[12], "FORM", 180, 60),
+         ("ระบบกันซึมผิวในสระ (ซีเมนต์กันซึม 2 ชั้น / Membrane)", "ตร.ม.", "=" + PL_TOT[11], "FORM", 450, 150)]))
 CATS = [c_ for c_ in CATS if c_[2]]                 # a category with nothing designed (e.g. no steel roof) is left out
 r = 6; sub_rows = []
 for code, nm, items in CATS:

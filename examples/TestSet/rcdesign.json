@@ -1,0 +1,7 @@
+{
+ "name": "ตัวอย่าง — TestSet อาคาร 2 ชั้น + สระว่ายน้ำ",
+ "example": true,
+ "src": [
+  "TestSet.dwg"
+ ]
+}

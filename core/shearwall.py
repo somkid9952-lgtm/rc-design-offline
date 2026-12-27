@@ -50,7 +50,43 @@ def lift_roof(w):
     r = w.get("roof") or {}
     if w.get("kind") != "core" or not r.get("on"): return None
     tm = float(w.get("t", 20)) / 100.0; cx, cy, Lx, Ly = float(w["cx"]), float(w["cy"]), float(w["Lx"]), float(w["Ly"])
-    return dict(x=[cx - Lx / 2 - tm, cx + Lx / 2 + tm], y=[cy - Ly / 2 - tm, cy + Ly / 2 + tm], t=float(r.get("t", 15)) / 100.0, LL=float(r.get("LL", 100)))
+    fx = {k: float(r[k]) for k in ("db", "s", "tdb", "ts") if r.get(k) not in (None, "", 0)}       # the user's bars (model page) — checked, not changed
+    return dict(x=[cx - Lx / 2 - tm, cx + Lx / 2 + tm], y=[cy - Ly / 2 - tm, cy + Ly / 2 + tm], t=float(r.get("t", 15)) / 100.0, LL=float(r.get("LL", 100)),
+                P=float(r.get("P") or 0.0), fix=fx, user_t=bool(r.get("t")), Lx=Lx, Ly=Ly)
+
+
+def roof_design(r, fc, fy, gamma=2400.0, finish=50.0, cover=2.5, tw=0.20):
+    """lift-roof slab: two-way slab on the 4 core walls (clear spans Lx ≤ Ly) — bottom mesh: Rankine-Grashof strips simply supported
+    (wx = w·Ly⁴/(Lx⁴+Ly⁴), M = w·L²/8) + the lifting hook P at mid-span spread over b_e = Lx/2 + 0.30 m ; top bars at the walls (monolithic edges):
+    M = w·L²/24, ≥ 0.0018bt, run L/4 from the wall face ; t ≥ ACI 8.3.1.2 (stiff edge beams) ln(0.8 + fy/14000)/(36 + 9β) ≥ 9 cm ; shear at the wall face"""
+    fx = r.get("fix") or {}; t = r["t"]; Lx, Ly = sorted((r.get("Lx") or 1.5, r.get("Ly") or 1.5)); beta = Ly / max(Lx, 1e-6)
+    fy_psi = fy * 14.223; tmin = max(0.09, Ly * (0.8 + fy_psi / 200000.0) / (36 + 9 * beta))       # ln·(0.8 + fy/200,000 psi)/(36 + 9β)
+    wD = t * gamma + finish; wL = r.get("LL", 100.0); wu = 1.4 * wD + 1.7 * wL; Pu = 1.7 * float(r.get("P") or 0.0)
+    kx = Ly ** 4 / (Lx ** 4 + Ly ** 4); ky = 1 - kx; be = Lx / 2 + 0.30
+    Mx = kx * wu * Lx ** 2 / 8 + Pu * Lx / 4 / be * kx * 2 / (1 + kx); My = ky * wu * Ly ** 2 / 8 + Pu * Ly / 4 / max(Ly / 2 + 0.30, 0.3) * ky * 2 / (1 + ky)
+    Mt = max(kx * wu * Lx ** 2, ky * wu * Ly ** 2) / 24.0
+    d = t * 100 - cover - 0.6; Asmin = 0.0018 * 100 * t * 100; smax = min(2 * t * 100, 45.0)      # two-way slab: s ≤ 2h (ACI 8.7.2.2)
+    def As_of(M):
+        Rn = M * 100 / (0.9 * 100 * d * d); rho = 0.85 * fc / fy * (1 - math.sqrt(max(0.0, 1 - 2 * Rn / (0.85 * fc)))); return max(rho * 100 * d, Asmin)
+    def bars(As, dbk, sk, dflt):
+        db = int(fx.get(dbk) or dflt); s = fx.get(sk)
+        if not s:
+            for s_ in (30, 25, 20, 15, 12.5, 10):
+                if s_ <= smax + 1e-9 and BA[db] * 100 / s_ >= As - 1e-9: s = s_; break
+            else: s = 10.0
+        return db, float(s), BA[db] * 100 / float(s)
+    Asb = As_of(max(Mx, My)); db, s, Asb_p = bars(Asb, "db", "s", 12 if t <= 0.15 else 12)
+    Ast = As_of(Mt); tdb, ts, Ast_p = bars(Ast, "tdb", "ts", 12)
+    Vu = wu * Lx / 2 + Pu / 2; phiVc = 0.85 * 0.53 * math.sqrt(fc) * 100 * d
+    chk = [("ความหนา t = %.0f ≥ %.1f ซม. (ACI 8.3.1.2 — ขอบเป็นผนัง)" % (t * 100, tmin * 100), t >= tmin - 1e-6),
+           ("เหล็กล่าง DB%d @%.1f = %.2f ≥ As %.2f ตร.ซม./ม. (Mu %.0f กก.-ม./ม.)" % (db, s, Asb_p, Asb, max(Mx, My)), Asb_p >= Asb - 1e-6),
+           ("ระยะเหล็กล่าง %.1f ≤ %.1f ซม." % (s, smax), s <= smax + 1e-6),
+           ("เหล็กบนที่ขอบผนัง DB%d @%.1f = %.2f ≥ As %.2f ตร.ซม./ม. (Mu− %.0f)" % (tdb, ts, Ast_p, Ast, Mt), Ast_p >= Ast - 1e-6),
+           ("ระยะเหล็กบน %.1f ≤ %.1f ซม." % (ts, smax), ts <= smax + 1e-6),
+           ("แรงเฉือนที่ขอบผนัง Vu %.0f ≤ φVc %.0f กก./ม." % (Vu, phiVc), Vu <= phiVc + 1e-6)]
+    return dict(tmin=tmin, wu=wu, Pu=Pu, Mx=Mx, My=My, Mt=Mt, d=d, db=db, s=s, As_b=Asb, As_b_prov=Asb_p, tdb=tdb, ts=ts, As_t=Ast, As_t_prov=Ast_p, Ltop=Lx / 4,
+                Vu=Vu, phiVc=phiVc, chk=chk, ok=all(c[1] for c in chk), user=bool(fx),
+                warn=None if Pu > 0 else "ยังไม่ได้ระบุน้ำหนักห่วงยก (hook) ใต้พื้นหลังคาลิฟต์ — ขอค่าจากผู้ผลิตลิฟต์ (ลิฟต์โดยสารทั่วไปราว 2,000–3,000 กก.) แล้วใส่ในหน้าต่างหลังคาลิฟต์")
 
 
 def k_inplane(lw_cm, t_cm, H_cm, Ec):
@@ -211,6 +247,36 @@ def design_leg(leg, F, mat, special, nst, hw_m, Pd_top=0.0, Pl_top=0.0, combos=(
                 ratio=max(ratio_pm, Ve / max(hor["phiVn"], 1e-6)), sig=sig, be=be, checks=chk, ok=all(c[1] for c in chk), user=bool(rb))
 
 
+def pit_wall(h, t, curt, db, s, fc, fy, q=1000.0, gs=1800.0, gw=True, cover=4.0):
+    """lift-pit wall below the ground floor (pit floor → ground floor, height h m): soil at rest K0 = 0.5 on (γ'·z + q) plus water to the ground
+    surface when gw (Thai sites: high water table) ; the wall spans from the pit floor (fixed) to the ground-floor slab — taken simply supported
+    with the base pressure all over (M = p·h²/8, conservative) ; the vertical bars of the core wall (per face ; one central layer → d = t/2) carry it"""
+    gam = (gs - 1000.0) if gw else gs; p = 0.5 * (gam * h + q) + (1000.0 * h if gw else 0.0); Mu = 1.7 * p * h * h / 8.0      # kg-m per m
+    d = t / 2.0 if curt == 1 else t - cover - db / 20.0; As_p = BA[db] * 100 / s
+    Rn = Mu * 100 / (0.9 * 100 * d * d); rho = 0.85 * fc / fy * (1 - math.sqrt(max(0.0, 1 - 2 * Rn / (0.85 * fc)))) if Rn < 0.85 * fc / 2 else 1.0
+    As = rho * 100 * d; Vu = 1.7 * p * h / 2.0; phVc = 0.85 * 0.53 * math.sqrt(fc) * 100 * d
+    ok = As_p >= As - 1e-6 and Vu <= phVc
+    return (("ผนังบ่อลิฟต์ (สูง %.2f ม. ใต้พื้นชั้นล่าง) รับแรงดันดิน%s" % (h, "+น้ำ" if gw else ""), bool(ok),
+             "p %.0f กก./ตร.ม. Mu %.0f กก.-ม./ม. → As %.2f ≤ เหล็กตั้ง DB%d @%.0f = %.2f ตร.ซม./ม. ; Vu %.0f ≤ φVc %.0f" % (p, Mu, As, db, s, As_p, Vu, phVc)))
+
+
+def top_mesh(tf, fc, fy, fix=None, Mup=0.0, cover_top=5.0):
+    """top mesh of a wall / lift-core footing (lift pit floor): practice for pit / mat slabs is a mesh in both faces (T + B) with the wall starters hooked
+    round the bottom mesh ; per face ≥ 0.0009·b·h (half of the 0.0018 shrinkage steel of ACI 24.4) and ≥ the uplift moment Mup (kg-cm per m, factored)
+    when piles pull out ; DB12 (t < 0.80 m) / DB16, spacing 30 → 10 cm ; the user's tdb / ts are checked, not changed"""
+    fix = fix or {}; d = tf * 100 - cover_top - 1.6
+    As_min = 0.0009 * 100 * tf * 100; As_m = 0.0
+    if Mup > 0:
+        Rn = Mup / (0.9 * 100 * d * d); rho = 0.85 * fc / fy * (1 - math.sqrt(max(0.0, 1 - 2 * Rn / (0.85 * fc)))); As_m = rho * 100 * d
+    As = max(As_min, As_m); db = int(fix.get("tdb") or (12 if tf < 0.8 else 16)); s = None
+    if fix.get("ts"): s = float(fix["ts"])
+    else:
+        for s_ in (30, 25, 20, 15, 12.5, 10):
+            if BA[db] * 100 / s_ >= As - 1e-9: s = s_; break
+        else: s = 10.0
+    return dict(tdb=db, ts=s, As_t=As, As_t_prov=BA[db] * 100 / s, Mup=Mup, at_ok=bool(BA[db] * 100 / s >= As - 1e-9))
+
+
 def footing(legs, P_D, P_L, Mx, My, qa, fc, fy, cover, gamma=2400.0, ext0=0.5, t0=0.40, fix=None):
     """one rectangular footing under a wall / core (plan m) : service P (kg), overturning moments Mx (about the x axis, from forces along y) / My (kg-m, service lateral) ;
     bearing qmax ≤ 1.33qa (lateral) and ≤ qa (gravity), overturning 0.6D: Mr ≥ 1.5·M ; one-way shear and flexure at the wall face ; grows by 0.10 m"""
@@ -253,9 +319,10 @@ def footing(legs, P_D, P_L, Mx, My, qa, fc, fy, cover, gamma=2400.0, ext0=0.5, t
             if BA[db] * 100 / s_ >= As - 1e-9: s = s_; break
         else: s = 10.0
     as_ok = BA[db] * 100 / s >= As - 1e-9
-    return dict(Bx=Bx, By=By, t=tf, ext=ext, A=Bx * By, X=(X0 - _ex[0], X1 + _ex[0]), Y=(Y0 - _ex[1], Y1 + _ex[1]), P=P, Wf=Wf, qmax=qmax, q_g=q_g, qa=qa, ex=ex, ey=ey, otm_ok=otm_ok,
+    TM = top_mesh(tf, fc, fy, fix)
+    return dict(**TM, Bx=Bx, By=By, t=tf, ext=ext, A=Bx * By, X=(X0 - _ex[0], X1 + _ex[0]), Y=(Y0 - _ex[1], Y1 + _ex[1]), P=P, Wf=Wf, qmax=qmax, q_g=q_g, qa=qa, ex=ex, ey=ey, otm_ok=otm_ok,
                 d=d, As=As, As_prov=BA[db] * 100 / s, db=db, s=s, v_ok=bool(v_ok), as_ok=bool(as_ok), user=bool(fix),
-                ok=bool(qmax <= 1.33 * qa + 1e-6 and q_g <= qa + 1e-6 and otm_ok and v_ok and as_ok))
+                ok=bool(qmax <= 1.33 * qa + 1e-6 and q_g <= qa + 1e-6 and otm_ok and v_ok and as_ok and TM["at_ok"]))
 
 
 def bar_counts(lw, cover, curt, dbv, sv, nb, dbb, t=20.0):
@@ -338,5 +405,7 @@ def footing_pile(legs, P_D, P_L, Mx, My, Pa, Pt, D, fc, fy, cover, gamma=2400.0,
     as_ok = BA[db] * 100 / sb >= As - 1e-9
     f.update(t=tf, d=d, As=As, As_prov=BA[db] * 100 / sb, db=db, s=sb, kind="pile", v_ok=bool(v_ok), as_ok=bool(as_ok), user=bool(fix), qmax=f["Pmax"], q_g=f["Pg"], qa=Pa, otm_ok=f["Pmin"] >= -Pt - 1e-6, A=f["Bx"] * f["By"], ex=0.0, ey=0.0)
     for k_ in ("Pmax", "Pmin", "qmax", "Pg", "q_g"): f[k_] = float(f[k_])
-    f["ok"] = bool(f["ok"] and v_ok and as_ok); f["otm_ok"] = bool(f["otm_ok"])
+    _Mup = max(m for _, m in sides(0.0)) * 100.0 * (1.4 * -min(f["Pmin"], 0.0) / max(Pu, 1e-9)) if f["Pmin"] < 0 else 0.0     # piles pulling out: the cap hogs at the wall faces
+    TM = top_mesh(tf, fc, fy, fix, _Mup); f.update(TM)
+    f["ok"] = bool(f["ok"] and v_ok and as_ok and TM["at_ok"]); f["otm_ok"] = bool(f["otm_ok"])
     return f

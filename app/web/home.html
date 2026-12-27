@@ -46,9 +46,10 @@ async function J(u, o) { const r = await fetch(u, o); const t = await r.text(); 
 const ST = {running:'กำลังทำงาน', done:'เสร็จ', error:'ไม่สำเร็จ'};
 async function load() {
   let L; try { L = await J('/api/projects'); } catch (e) { $('list').innerHTML = `<div class="empty">ติดต่อโปรแกรมไม่ได้: ${esc(e.message)}</div>`; return; }
-  if (!L.length) { $('list').innerHTML = '<div class="empty">ยังไม่มีโครงการ — กด “＋ โครงการใหม่” แล้วเลือกไฟล์แบบ DWG / DXF / PDF</div>'; return 0; }
+  if (!L.length) { $('list').innerHTML = '<div class="empty">ยังไม่มีโครงการ — กด “＋ โครงการใหม่” แล้วเลือกไฟล์แบบ DWG / DXF / PDF<br><button id="exAdd" style="margin-top:10px">เปิดโครงการตัวอย่าง (คำนวณไว้แล้ว)</button></div>';
+    try { if (!(await J('/api/examples')).length) $('exAdd').remove(); } catch (e) {} return 0; }
   $('list').innerHTML = L.map(p => { const j = p.job, run = j && j.state === 'running';
-    return `<div class="card" data-id="${esc(p.id)}"><h3>${esc(p.name)}</h3>
+    return `<div class="card" data-id="${esc(p.id)}"><h3>${esc(p.name)}${p.example ? ' <span class="tag ok">ตัวอย่าง</span>' : ''}</h3>
       <div class="meta">${esc((p.src || []).join(', '))} · สร้าง ${esc((p.created || '').slice(0, 16))}${p.updated ? ' · คำนวณล่าสุด ' + esc(p.updated) : ''}</div>
       ${j ? `<div><span class="tag ${j.state === 'done' ? 'ok' : j.state === 'error' ? 'bad' : ''}">${ST[j.state] || j.state}</span> <span class="meta">${esc(j.step || '')}</span></div>${(j.notes || []).filter(n => /มาตราส่วน|หลังคา/.test(n)).map(n => `<div class="meta" style="color:#9a5b00">⚠ ${esc(n)}</div>`).join('')}${run ? `<div class="bar"><i style="width:${+j.pct || 2}%"></i></div>` : ''}${j.state === 'error' ? `<div class="err">${esc(j.error || '')}</div>` : ''}${(j.notes || []).filter(n => !/มาตราส่วน|หลังคา/.test(n)).length ? `<div class="hint">${esc(j.notes.filter(n => !/มาตราส่วน|หลังคา/.test(n)).join(' · '))}</div>` : ''}` : ''}
       <div class="row">${p.has_model ? `<a class="btn pri" href="/p/${encodeURIComponent(p.id)}/">${p.review ? 'ตรวจแบบ 2D → สร้างโมเดล' : 'เปิดโมเดล 3D'}</a>` : ''}
@@ -56,7 +57,8 @@ async function load() {
       <button data-a="ren">เปลี่ยนชื่อ</button><button data-a="del" class="danger" ${run ? 'disabled' : ''}>ลบ</button></div></div>`; }).join('');
   return L.some(p => p.job && p.job.state === 'running');
 }
-$('list').addEventListener('click', async ev => { const b = ev.target.closest('button[data-a]'); if (!b) return; const id = b.closest('.card').dataset.id, a = b.dataset.a;
+$('list').addEventListener('click', async ev => { if (ev.target.id === 'exAdd') { try { await J('/api/examples', {method:'POST', body:'{}'}); } catch (e) { alert(e.message); } return load(); }
+  const b = ev.target.closest('button[data-a]'); if (!b) return; const id = b.closest('.card').dataset.id, a = b.dataset.a;
   try {
     if (a === 'folder') await J(`/api/projects/${id}/folder`, {method:'POST'});
     if (a === 'log') window.open(`/api/projects/${id}/log`, '_blank');

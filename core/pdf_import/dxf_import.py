@@ -35,8 +35,15 @@ if not plans:   # no grid bubbles readable (labels in attributes / blocks): plan
     m = 3.0 / k
     plans = [dict(grids={}, bbox=[min(t["x"] for t in bm) - m, min(t["y"] for t in bm) - m, max(t["x"] for t in bm) + m, max(t["y"] for t in bm) + m], r=0)]
     info = [(0, "structure", 1, "(beam-mark extent)", 0)]; print("no grid bubbles: using beam-mark extent, units->m", k)
+def _marks_in(pl):                                  # beam marks (B1, GB2, RB1 …) and ground-slab tags inside a plan
+    x0_, y0_, x1_, y1_ = pl["bbox"]; tx = [t["t"].replace(" ", "").upper() for t in D["T"] if x0_ <= t["x"] <= x1_ and y0_ <= t["y"] <= y1_]
+    return sum(1 for s in tx if re.fullmatch(r"(G?B\d+[A-Z]?|BC|RB\d*|SB\d*)", s)), sum(1 for s in tx if re.fullmatch(r"GS\d*|GB\d*", s))
 if pick == "auto":
     st = [t for t in info if t[1] == "structure" and t[2] == 1]
+    if not st:                                       # untitled plans: the one with beam marks (a ground-slab / ground-beam tag first), not an architectural plan
+        cand = [(t, _marks_in(plans[t[0]])) for t in info if t[1] not in ("architecture", "roof", "foundation")]
+        cand = [c for c in cand if c[1][0] >= 3]
+        if cand: st = [max(cand, key=lambda c: (c[1][1] > 0, c[1][0]))[0]]; print("ไม่มีชื่อแปลนโครงสร้าง: เลือกแปลนที่มีเบอร์คาน", st[0][0])
     pi = (st[0] if st else max(info, key=lambda t: t[4]))[0]
 else: pi = int(pick)
 x0, y0, x1, y1 = plans[pi]["bbox"]; print("using plan", pi, info[pi][3])

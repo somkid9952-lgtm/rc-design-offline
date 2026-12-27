@@ -106,12 +106,23 @@ def main(src, work):
     # stairs first (6D): flights read from each structural plan (else its architectural plan) → stairs from this level to the next ;
     # the stair outline lines the beam reader took for beams are removed (planops beam-)
     import stairs_read as SR, planops
-    stairs, s_ops, s_rep = [], [], []
+    stairs, s_ops, s_rep = [], [], []; s_used = set()
+    def _xfk(kk_):
+        i_ = LV[kk_]["plan"]; pd_ = os.path.join(work, "lv_%d" % i_); pc_ = json.load(open(os.path.join(pd_, "pcfg.json"))) if os.path.exists(os.path.join(pd_, "pcfg.json")) else {}
+        return plans[i_]["bbox"], _xf(plans[i_]["bbox"], k, pc_, off.get(kk_, (0.0, 0.0)))
+    def _snap(lns, o_, v_, tol=0.40):                      # a stair end onto the nearest beam line (o_ = the beam's orient) within tol
+        c_ = [float(l["fixed"]) for l in lns if l.get("orient") == o_ and abs(float(l["fixed"]) - v_) <= tol]
+        return min(c_, key=lambda f_: abs(f_ - v_)) if c_ else None
     for kk, q in sorted(LV.items()):
         i = q["plan"]
         if kk >= top or i >= len(plans): continue
         pdir = os.path.join(work, "lv_%d" % i); pc = json.load(open(os.path.join(pdir, "pcfg.json"))) if os.path.exists(os.path.join(pdir, "pcfg.json")) else {}
-        xf = _xf(plans[i]["bbox"], k, pc, off.get(kk, (0.0, 0.0))); found = SR.detect(D, plans[i]["bbox"], k, xf); src = "ผังโครงสร้าง"
+        xf = _xf(plans[i]["bbox"], k, pc, off.get(kk, (0.0, 0.0)))
+        _up = [z for z in LV if z > kk]; mates = None
+        if _up and LV[min(_up)]["plan"] < len(plans) and LV[min(_up)]["plan"] != i:          # the plan of the level above: the upper flight of this level's stair is often drawn there
+            try: _bb, _xu = _xfk(min(_up)); mates = SR.mflights(D, _bb, k, _xu)
+            except Exception: mates = None
+        found = SR.detect(D, plans[i]["bbox"], k, xf, mates=mates, skip=s_used); src = "ผังโครงสร้าง"
         if not found:
             cand = _arch_cand(kinds, q["name"], kk)
             if cand:
@@ -127,11 +138,25 @@ def main(src, work):
             s_rep.append("ผังระดับ %d มีเส้นบันได %d ชุด แต่ระดับ %d เป็นหลังคา (มีแปลนหลังคา ไม่มีแปลนสถาปัตย์ของชั้นนี้) — ถือเป็นบันไดชั้นล่างที่เห็นในผัง ไม่สร้างบันไดขึ้นหลังคา (ตรวจทาน)" % (kk, len(found), top))
             continue
         for st in found:
-            sid = "ST%d" % (len(stairs) + 1); sp = SR.spurious_lines(lines_of(kk), st["box"], PJ["cols"])
+            s_used.update(tuple(u) for u in st.get("used") or [])
+            sid = "ST%d" % (len(stairs) + 1); sp = SR.spurious_lines(lines_of(kk), st["box"], PJ["cols"], rects=st.get("rects") if st["type"] == "L" else None)
             rec_ = dict(id=sid, type=st["type"], x1=float(st["x1"]), y1=float(st["y1"]), x2=float(st["x2"]), y2=float(st["y2"]), w=float(st["w"]),
                         zb=float(LV[kk]["z"]), zt=float(LV[nxt]["z"]), src="import", lev=kk)
             if st.get("geom_box"):            # the stair well read from the plan: the stair is laid out inside it (stairs.geometry_box)
-                rec_.update(box=[float(v) for v in st["geom_box"]], up=st.get("up", "y+"), **({"side": st["side"]} if st.get("side") else {}), **({"gap": float(st["gap"])} if st.get("gap") is not None else {}))
+                rec_.update(box=[float(v) for v in st["geom_box"]], up=st.get("up", "y+"), **({"side": st["side"]} if st.get("side") else {}), **({"gap": float(st["gap"])} if st.get("gap") is not None else {}),
+                            **({"n1": int(st["n1"])} if st.get("n1") else {}), **({"w2": float(st["w2"])} if st.get("w2") else {}))
+                # the ends onto the beams that carry them (≤ 0.40 m): bottom end on a beam of this level, top end on a beam of the level above
+                bx_ = rec_["box"]; u1 = rec_["up"]; u2 = st.get("up2") or u1; snp = []
+                ib = {"x+": 0, "x-": 2, "y+": 1, "y-": 3}; it = {"x+": 2, "x-": 0, "y+": 3, "y-": 1}
+                f0 = _snap(lines_of(kk), "y" if u1[0] == "x" else "x", bx_[ib[u1]])
+                if f0 is not None and abs(f0 - bx_[ib[u1]]) > 0.005: snp.append("ล่าง %.2f→%.2f" % (bx_[ib[u1]], f0)); bx_[ib[u1]] = round(f0, 3)
+                f1_ = _snap(lines_of(nxt), "y" if u2[0] == "x" else "x", bx_[it[u2]])
+                if f1_ is not None and abs(f1_ - bx_[it[u2]]) > 0.005: snp.append("บน %.2f→%.2f" % (bx_[it[u2]], f1_)); bx_[it[u2]] = round(f1_, 3)
+                if snp: s_rep.append("บันได %s: ปลายบันไดวางบนคานรับ (%s)" % (sid, ", ".join(snp)))
+            H_ = float(LV[nxt]["z"]) - float(LV[kk]["z"]); nmin = int(math.ceil(H_ / 0.20 - 1e-9)); nd = int(st.get("risers") or 0)
+            if nd and nd < nmin:
+                s_rep.append("⚠ บันได %s: แบบมี %d ลูกตั้ง แต่ความสูง %.2f ม. ต้องมีอย่างน้อย %d ลูกตั้ง (ลูกตั้ง ≤ 0.20 ม.) — แบบบันไดอาจเขียนไม่ครบ (ช่วงบนอาจอยู่ในผังชั้นบน) : ระบบจัดขั้นใหม่ให้ครบความสูง ตรวจทาน" % (sid, nd, H_, nmin))
+            if st.get("upper"): s_rep.append("บันได %s: ช่วงที่ 2 อ่านจากผังชั้นบน (ผังชั้นนี้เขียนเฉพาะช่วงแรก + เส้นตัด)" % sid)
             stairs.append(rec_)
             s_ops += [dict(op="beam-", id=lid) for lid in sp]
             s_rep.append("บันได %s (%s) %s ระดับ %d → %d กว้าง %.2f ม. %d ลูกนอนในแบบ จาก%s%s ; ตัดเส้นขอบบันไดที่อ่านเป็นคาน %d แนว%s" % (
@@ -139,6 +164,29 @@ def main(src, work):
                 "" if st["up_known"] else " — ไม่พบคำ UP/DN: ตรวจทิศขึ้น", len(sp), (" (" + ", ".join(sp) + ")") if sp else ""))
     if s_ops: s_rep += ["หลังตัดเส้นบันได: " + t for t in planops.apply(PJ, {"ops": s_ops}) if not t.startswith("ลบคาน")]
     PJ["stairs"] = stairs
+    # lift shafts (lifts_read): read on every structural plan, the same shaft (centre within 0.30 m) on several levels = one core ;
+    # it runs from the foundation to the highest level whose plan shows it (the top plan → the building top) → PJ["swalls"] kind "core"
+    import lifts_read as LR
+    cores, l_rep = [], []
+    for kk, q in sorted(LV.items()):
+        i = q["plan"]
+        if i >= len(plans): continue
+        pdir = os.path.join(work, "lv_%d" % i); pc = json.load(open(os.path.join(pdir, "pcfg.json"))) if os.path.exists(os.path.join(pdir, "pcfg.json")) else {}
+        try: found = LR.detect(D, plans[i]["bbox"], k, _xf(plans[i]["bbox"], k, pc, off.get(kk, (0.0, 0.0))))
+        except Exception as e: l_rep.append("ผังระดับ %d: อ่านลิฟต์ไม่ได้ (%s)" % (kk, e)); found = []
+        for r in found:
+            hit = next((c for c in cores if math.hypot(c["cx"] - r["cx"], c["cy"] - r["cy"]) <= 0.30), None)
+            if hit: hit["_lv"].append(kk); hit["notes"] = [t_ for t_ in hit["notes"] if t_ in r["notes"]]; continue
+            cores.append(dict(r, _lv=[kk]))
+    sw_ = []
+    for n_, c in enumerate(cores, 1):
+        tk_ = max(c["_lv"])
+        sw_.append(dict(id="LIFT%d" % n_, kind="core", cx=c["cx"], cy=c["cy"], Lx=c["Lx"], Ly=c["Ly"], t=c["t"], door=c["door"], door_w=c["door_w"], src="import",
+                        **({"top": tk_} if tk_ < top else {})))
+        l_rep.append("ลิฟต์ LIFT%d ปล่องใน %.2f × %.2f ม. ผนัง %d ซม. ศูนย์กลาง (%.2f, %.2f) %s ; พบในผังระดับ %s → %s (อ่านจาก%s)%s" % (
+            n_, c["Lx"], c["Ly"], c["t"], c["cx"], c["cy"], ("ประตูด้าน %s กว้าง %.2f ม." % (c["door"], c["door_w"])) if c["door"] else "ไม่มีช่องประตู",
+            ", ".join(str(v) for v in sorted(set(c["_lv"]))), ("ถึงระดับ %d" % tk_) if tk_ < top else "ถึงหลังคา", c["how"], (" ; " + " ; ".join(c["notes"])) if c["notes"] else ""))
+    PJ["swalls"] = [w for w in (PJ.get("swalls") or []) if w.get("src") != "import"] + sw_
     for kk, q in sorted(LV.items()):
         i = q["plan"]; pdir = os.path.join(work, "lv_%d" % i); pc = json.load(open(os.path.join(pdir, "pcfg.json"))) if os.path.exists(os.path.join(pdir, "pcfg.json")) else {}
         if i >= len(plans): continue
@@ -190,11 +238,13 @@ def main(src, work):
     notes += [dict(kind="wall", k=r["k"], t=("ระดับ %d: ไม่พบแปลนสถาปัตย์ — ไม่มีผนัง" % r["k"]) if not r.get("arch") else (r.get("err") or r.get("note") or
               "ระดับ %d: ผนังจาก %s %d ช่วง (%.1f ม.) ; ไม่อยู่บนคาน %.1f ม." % (r["k"], r["arch"], r["walls"], r["m"], r["off_beam"]))) for r in rep]
     notes += [dict(kind="stair", t=t) for t in s_rep]
+    notes += [dict(kind="lift", t=t) for t in l_rep]
     PJ["import_notes"] = notes
     json.dump(PJ, open(os.path.join(work, "project.json"), "w"), ensure_ascii=False, indent=1)
-    R["stairs"] = s_rep; R["walls"] = rep; json.dump(R, open(os.path.join(work, "import_report.json"), "w"), ensure_ascii=False, indent=1)
-    md = open(os.path.join(work, "import_report.md")).read().split("\n## บันได")[0].split("\n## ผนัง")[0].rstrip("\n")
+    R["stairs"] = s_rep; R["lifts"] = l_rep; R["walls"] = rep; json.dump(R, open(os.path.join(work, "import_report.json"), "w"), ensure_ascii=False, indent=1)
+    md = open(os.path.join(work, "import_report.md")).read().split("\n## บันได")[0].split("\n## ลิฟต์")[0].split("\n## ผนัง")[0].rstrip("\n")
     md += "\n\n## บันได\n" + ("\n".join("- " + t for t in s_rep) if s_rep else "- ไม่พบบันไดในผัง (วาดเพิ่มได้ในหน้าโมเดล: บันไดอัตโนมัติ)")
+    md += "\n\n## ลิฟต์\n" + ("\n".join("- " + t for t in l_rep) if l_rep else "- ไม่พบลิฟต์ในผัง (ใส่เองได้ในหน้าโมเดล › อาคาร ▾ › ผนัง / แกนลิฟต์)")
     md += "\n\n## ผนังจากแบบสถาปัตย์\n" + "\n".join("- ระดับ %d: %s" % (r["k"], ("ไม่พบแปลนสถาปัตย์ของระดับนี้ — ไม่มีผนัง (เพิ่มเองได้ในแปลน 2 มิติ)" if not r.get("arch") else
                      r.get("err") or r.get("note") or "%s → ผนังบนคาน %d ช่วง ยาว %.1f ม. ; ผนังที่ไม่อยู่บนคาน %.1f ม. (ลงพื้น — ไม่ได้คิด ตรวจในแปลน 2 มิติ)" % (r["arch"], r["walls"], r["m"], r["off_beam"]))) for r in rep) + "\n"
     open(os.path.join(work, "import_report.md"), "w").write(md)

@@ -32,5 +32,9 @@
     const hb = document.createElement('a'); hb.href = '/'; hb.textContent = '⌂ หน้าแรก'; hb.title = 'รายการโครงการ (StabiX Gen)';
     hb.style.cssText = 'position:fixed;right:10px;bottom:34px;z-index:90;background:#0b3c5d;color:#fff;padding:5px 10px;border-radius:6px;font:12px sans-serif;text-decoration:none;opacity:.85';
     document.body.append(hb);
+    const lg = document.querySelector('header.top .logo');           // program logo in the page's title bar (click = home)
+    if (lg) { lg.textContent = ''; lg.title = 'StabiX Gen — รายการโครงการ'; lg.style.cssText = 'width:auto;height:26px;background:none;flex:none;cursor:pointer;display:flex;align-items:center;gap:4px';
+      lg.innerHTML = '<img src="/web/logo_mark.png" alt="" style="height:24px;display:block"><span style="font:700 14px/1 Segoe UI,sans-serif;color:#fff;letter-spacing:.2px">Stabi<span style="color:#22d3ee">X</span> <span style="color:#b8c2cc;font-weight:600">Gen</span></span>';
+      lg.onclick = () => { location.href = '/'; }; }
   });
 })();

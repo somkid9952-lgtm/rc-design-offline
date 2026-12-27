@@ -27,12 +27,12 @@ for s in BEAM_SPANS:
     p1 = (s["x1"], l["fixed"]) if l["orient"] == "x" else (l["fixed"], s["x1"])
     p2 = (s["x2"], l["fixed"]) if l["orient"] == "x" else (l["fixed"], s["x2"])
     z = (l["z"] if _UPL(l) else GEO["floor_top"]) if l["level"] == F else (l["z"] if l["level"] == MID else GEO["z_roof"])
-    elements.append(dict(id="%s-%d" % (s["line"], s["span_no"]), type="beam", level=_xlv(l), lev=l.get("lev", 1), section=s["group"], original_mark=s["orig"],
+    elements.append(dict(id="%s-%d" % (s["line"], s["span_no"]), type="beam", level=_xlv(l), lev=l.get("lev", 1), section=s["group"], original_mark=s["orig"], mark0=(l["marks"][s["span_no"] - 1] if s["span_no"] - 1 < len(l["marks"]) else s["orig"]),
                          start=[r3(p1[0]), r3(p1[1]), r3(z)], end=[r3(p2[0]), r3(p2[1]), r3(z)], supports=[s["sup1"], s["sup2"]],
-                         length=r3(s["L"])))
+                         length=r3(s["L"]), bh=[s["b"], s["h"]]))          # the span's own b × h (cm): the mark schedule shows its governing span, which may be another (edited) section
     if s.get("mod"):
         elements[-1]["rebar_override"] = dict(b=s["b"], h=s["h"], top=list(s["top"]), bot=list(s["bot"]), top2=list(s["top2"]), bot2=list(s["bot2"]),
-                                              sd=EDITS["sec"]["%s-%d" % (s["line"], s["span_no"])]["sd"], s=s["stir"]["s"] / 100, tor=list(s.get("tor", (0, 12))), cut=EDITS["sec"]["%s-%d" % (s["line"], s["span_no"])].get("cut"),
+                                              sd=EDITS["sec"]["%s-%d" % (s["line"], s["span_no"])]["sd"], nl=int(s.get("nl", 2)), s=s["stir"]["s"] / 100, **({"s2": s["stir"]["s2"] / 100} if s["stir"].get("s2") else {}), tor=list(s.get("tor", (0, 12))), cut=EDITS["sec"]["%s-%d" % (s["line"], s["span_no"])].get("cut"),
                                               note="แก้ไขจากหน้าโมเดล 3D: เหล็กบนชั้น 2 ยาว L/%d ที่ริมคาน," % s.get("cut", 4) + " เหล็กล่างชั้น 2 ยาว 3L/4 กลางคาน")
 for x in STEEL_LINES:                       # steel roof beams per span (kept as 'beam' with steel flag for the viewer)
     l = LN[x["line"]]; sec_ = STEEL_SEC[x["mark"]]; zt = ZR_ + sec_[1] / 100
@@ -61,8 +61,9 @@ for S_ in STRAPS:                               # strap beams: bottom at the edg
                          ax=S_["ax"], top="%d-DB%d" % (S_["n_top"], S_["db_top"]), bot="%d-DB%d" % (S_["n_bot"], S_["db_bot"]), st="RB%d@%.2f" % (S_["st_db"], S_["s_st"] / 100),
                          to=S_["to"], frm=S_["frm"], e=r3(S_["e"]), R1=r3(S_["R1s"]), Mu=r3(S_["Mneg"]), ok=bool(S_["ok"])))
 for z in SLABS:
-    elements.append(dict(id=z["id"], type="slab", mark=z["mark"], kind=z["kind"], x=list(z["x"]), y=list(z["y"]),
-                         z=(LEVZ[z["lev"]] if z.get("lev", 1) > 1 else (0.05 if z["kind"] == "ground" else GEO["floor_top"])), lev=z.get("lev", 1), room=z["room"], **({"open": [r3(v) for v in z["open"]]} if z.get("open") else {})))
+    elements.append(dict(id=z["id"], type="slab", mark=z["mark"], kind=z["kind"], x=list(z["x"]), y=list(z["y"]), **({"pool": z["pool"], "t": z["t"]} if z.get("pool") else {}),
+                         z=(LEVZ[z["lev"]] if z.get("lev", 1) > 1 else (0.05 if z["kind"] == "ground" else GEO["floor_top"])), lev=z.get("lev", 1), room=z["room"], **({"open": [r3(v) for v in z["open"]]} if z.get("open") else {}),
+                         **({"qfix": [k_[1] for k_ in ("qD", "qL") if z.get(k_) is not None]} if (z.get("qD") is not None or z.get("qL") is not None) else {})))      # loads given by the import: not scaled by SDL / LL settings
 for cs in CSLABS:
     elements.append(dict(id=cs["id"], type="slab", mark="CC" if cs.get("kind") == "corner" else "CS", kind="cant", x=list(cs["x"]), y=list(cs["y"]), t=cs["t"],
                          z=GEO["floor_top"] if cs["level"] == F else GEO["z_roof"], room=cs["room"], line=cs["line"]))
@@ -71,7 +72,7 @@ for q in QTO["steel"]:
 sections = {}
 for g, gi in GROUP_INFO.items():
     sections[g] = dict(type="rc_beam", b_cm=gi["b"], h_cm=gi["h"], top=bars_t if (bars_t := "%d-DB%d" % gi["top"]) else "", bottom="%d-DB%d" % gi["bot"],
-                       stirrup="RB%d@%.3f" % (gi.get("sd", 6), gi["s"] / 100), original_marks=gi["origs"], tor=list(gi.get("tor", (0, 12))))
+                       stirrup="RB%d@%.3f" % (gi.get("sd", 6), gi["s"] / 100) + ({3: " (3 ขา)", 4: " (2 ปลอก 4 ขา)"}.get(gi.get("nl", 2), "")), nl=gi.get("nl", 2), **({"s2": gi["s2"] / 100} if gi.get("s2") else {}), original_marks=gi["origs"], tor=list(gi.get("tor", (0, 12))))
 for mk, sec_ in STEEL_SEC.items():
     p_ = sprops(sec_)
     sections[mk] = dict(type="steel_box", name=secname(sec_), b_cm=sec_[0], h_cm=sec_[1], t_cm=sec_[2], A_cm2=r3(p_["A"]), Ix_cm4=r3(p_["Ix"]), Sx_cm3=r3(p_["Sx"]),
@@ -107,7 +108,7 @@ analysis = dict(beams=[dict(id="%s-%d" % (s["line"], s["span_no"]), group=s["gro
 model = dict(metadata=dict(META, units=dict(length="m", force="kg", moment="kg-m", stress="ksc"), design_code="Thai USD (วสท./มยผ. 1103), กฎกระทรวง พ.ศ. 2566",
                            grids=dict(X=X, Y=Y), levels=dict(footing_base=GEO["ftg_base"], ground_beam=GEO["floor_top"], roof_beam_seat=GEO["z_roof"]),
                            plan_bounds=dict(xmin=min(v[0] for v in EXTRA_COLS.values()) - 1.3, xmax=max(v[0] for v in EXTRA_COLS.values()) + 1.3, ymin=min(v[1] for v in EXTRA_COLS.values()) - 1.3, ymax=max(v[1] for v in EXTRA_COLS.values()) + 1.3), extra_columns=EXTRA_COLS,
-                           model_rev=__import__("time").strftime("%Y%m%d%H%M%S"), setup_done=bool(PAR.get("setup_done")), edits_applied=EDIT_LOG, slab_drop=SLAB_DROP, col_heights=COLH, roof_edit={k: ROOF_EDIT[k] for k in ("type", "cols", "roofing", "flat", "regions", "dz") if k in ROOF_EDIT}, scope=dict(SCOPE, roof=SCOPE_ROOF), sheets=SHEETS, grid_auto=GRID_AUTO, col_grid=COL_GRID,
+                           model_rev=__import__("time").strftime("%Y%m%d%H%M%S"), setup_done=bool(PAR.get("setup_done")), edits_applied=EDIT_LOG, slab_drop=SLAB_DROP, col_heights=COLH, roof_edit={k: ROOF_EDIT[k] for k in ("type", "cols", "roofing", "flat", "regions", "dz", "fp", "bare") if k in ROOF_EDIT}, scope=dict(SCOPE, roof=SCOPE_ROOF), sheets=SHEETS, grid_auto=GRID_AUTO, col_grid=COL_GRID,
                            import_mode=PROJ.get("import_mode", "struct"), plan_review=bool(PROJ.get("plan_review")) and not PAR.get("plan_ok"), arch=PROJ.get("arch"), underlay=PROJ.get("underlay"), underlay_roof=PROJ.get("underlay_roof"), underlays=PROJ.get("underlays"), import_notes=PROJ.get("import_notes"), walls_src=PROJ.get("walls_src")),
              materials=dict(concrete=dict(fc_ksc=MAT["fc"], Ec_ksc=r3(MAT["Ec"]), unit_weight=2400), rebar=dict(SR24=2400, SD40=4000),
                             cover_cm=dict(footing=MAT["cover_ftg"], other=MAT["cover"], slab=MAT["cover_slab"]), steel_box=dict(Fy=2400, E=2.04e6), pile=dict(size=LOAD["pile"], L_m=LOAD["pile_L"], Pa_t=LOAD["pile_Pa"] / 1000), pile_catalog=PILE_CAT),
@@ -311,7 +312,7 @@ if SWALL.get("on"):                                   # structural wall schedule
         for x_, v_ in zip(xs_, row_): T(oxw + x_, y_, v_, 130, "S-SWALL", TextEntityAlignment.MIDDLE_LEFT)
     y_ = oyw + 10600 - 520 * (len(SWALL["legs"]) + 1)
     for w_ in SWALL["walls"]:
-        f_ = w_["ftg"]; T(oxw, y_, "FOOTING SWF-%s: %.2f x %.2f x %.2f m, BOTTOM DB16 @%d mm BOTH WAYS, %s%s %s" % (w_["id"], f_["Bx"], f_["By"], f_["t"], f_["s"] * 10, ("%d PILES, Pmax %.0f kg/pile" % (f_["npile"], f_["Pmax"])) if f_.get("kind") == "pile" else "qmax %.0f kg/m2" % f_["qmax"], (", LIFT PIT %.2f m" % f_["pit"]) if f_.get("pit") else "", "OK" if f_["ok"] else "NG"), 130, "S-SWALL", TextEntityAlignment.MIDDLE_LEFT); y_ -= 520
+        f_ = w_["ftg"]; T(oxw, y_, "FOOTING SWF-%s: %.2f x %.2f x %.2f m, BOTTOM DB%d @%d mm + TOP DB%d @%d mm BOTH WAYS, %s%s %s" % (w_["id"], f_["Bx"], f_["By"], f_["t"], int(f_.get("db") or 16), f_["s"] * 10, int(f_.get("tdb") or 12), float(f_.get("ts") or 20) * 10, ("%d PILES, Pmax %.0f kg/pile" % (f_["npile"], f_["Pmax"])) if f_.get("kind") == "pile" else "qmax %.0f kg/m2" % f_["qmax"], (", LIFT PIT %.2f m" % f_["pit"]) if f_.get("pit") else "", "OK" if f_["ok"] else "NG"), 130, "S-SWALL", TextEntityAlignment.MIDDLE_LEFT); y_ -= 520
     for n_ in ("NOTES: VERTICAL BARS ANCHORED 300 mm + STANDARD HOOK INTO THE FOOTING, LAP 40db AT EVERY FLOOR ; HORIZONTAL BARS HOOKED 90 DEG AROUND THE END BARS",
                "LIFT CORE: LEGS DESIGNED SEPARATELY ; DOOR LINTEL (COUPLING BEAM), PIT SLAB AND MACHINE ROOM SLAB BY SEPARATE DESIGN TO THE LIFT MAKER'S DATA",
                "BEAMS REST ON THE COLUMNS AS DESIGNED ; WALLS TIED TO EVERY FLOOR SLAB / BEAM WITH DOWELS DB12 @200 mm"):
@@ -345,7 +346,7 @@ if ROOF_BRACE.get("on"):                              # roof-plane X bracing on 
     T(*_Q2(0.0, -2.2), "ROOF BRACING: X-RB%d (SR24) WITH TURNBUCKLES IN THE END BAYS, %d RODS ; EAVE PURLIN = STRUT" % (ROOF_BRACE["db"], ROOF_BRACE["nd"]), 90, "S-STEEL", al=TextEntityAlignment.MIDDLE_LEFT)
 
 # ---------------- beam sections (scale 1:10 -> 10x drawing, 1 cm = 100 mm drawn)
-def sec_beam(x0, y0, b, h, top, bot, s, lab, S=10, top2=None, bot2=None, sd=6, side=0):
+def sec_beam(x0, y0, b, h, top, bot, s, lab, S=10, top2=None, bot2=None, sd=6, side=0, nl=2):
     c = MAT["cover"] * 10 * S / 10
     B, Hh = b * 10 * S / 10, h * 10 * S / 10
     B, Hh = b * S * 10 / 10, h * S * 10 / 10
@@ -354,6 +355,10 @@ def sec_beam(x0, y0, b, h, top, bot, s, lab, S=10, top2=None, bot2=None, sd=6, s
     rect(x0, y0, B * k, Hh * k, "S-CONC")
     cc = MAT["cover"] * 10 * k
     rect(x0 + cc, y0 + cc, B * k - 2 * cc, Hh * k - 2 * cc, "S-STIRRUP")
+    if nl in (3, 4):                   # inner legs: crosstie at the middle bar (3) or an inner hoop round the middle bars (4)
+        nn = max(min(top[0], bot[0]), nl); r_ = max(top[1], bot[1]) / 2 * k; xs_ = [x0 + cc + 6 * k + r_ + i * ((B * k - 2 * cc - 12 * k - 2 * r_) / max(nn - 1, 1)) for i in range(nn)]
+        if nl == 3: xm_ = xs_[nn // 2] if nn % 2 else (xs_[nn // 2 - 1] + xs_[nn // 2]) / 2; msp.add_line((xm_, y0 + cc), (xm_, y0 + Hh * k - cc), dxfattribs={"layer": "S-STIRRUP"})
+        else: rect(xs_[1] - r_ - 3 * k, y0 + cc + 3 * k, xs_[-2] - xs_[1] + 2 * r_ + 6 * k, Hh * k - 2 * cc - 6 * k, "S-STIRRUP")
     def row(n, db, y):
         r = db / 2 * k
         for i in range(n):
@@ -379,7 +384,7 @@ def sec_beam(x0, y0, b, h, top, bot, s, lab, S=10, top2=None, bot2=None, sd=6, s
             yy = y0 + cc + 6 * k + (Hh * k - 2 * cc - 12 * k) * j / (side + 1)
             for xx in (x0 + cc + 6 * k + 6 * k, x0 + B * k - cc - 6 * k - 6 * k): msp.add_circle((xx, yy), 6 * k, dxfattribs={"layer": "S-REBAR"})
         T(x0 + B * k + 450, y0 + Hh * k / 2 - 220, "SIDE %d-DB12/FACE" % side, 90, "S-REBAR")
-    T(x0 + B * k + 450, y0 + Hh * k / 2, "RB%d@%.3f" % (sd, s / 100), 100, "S-STIRRUP")
+    T(x0 + B * k + 450, y0 + Hh * k / 2, "RB%d@%.3f" % (sd, s / 100) + {3: " (3 LEGS)", 4: " (2 HOOPS, 4 LEGS)"}.get(nl, ""), 100, "S-STIRRUP")
     T(x0 + B * k / 2, y0 - 550, lab, 120); T(x0 + B * k / 2, y0 - 750, "%dx%d cm" % (b, h), 100)
 oxs, oys = 0, -26000
 border(oxs - 3000, oys - 2500, 56000, 16000, "BEAM SCHEDULE & SECTIONS (1:20)")
@@ -389,7 +394,7 @@ for g, gi in list(GROUP_INFO.items()):
     T(x + 1700, oys + 11500, g + "  (orig: " + ",".join(gi["origs"]) + ")", 200)
     # top and bottom bars run the full length (report / BOQ) → one typical section ; closed stirrups and side bars when the group carries torsion
     _hk = gi["h"] * 10 * 5.0
-    sec_beam(x + 600, oys + 11500 - 800 - _hk, int(gi["b"]), int(gi["h"]), gi["top"], gi["bot"], gi["s"], "TYPICAL (TOP & BOTTOM FULL LENGTH)", sd=gi.get("sd", 6), side=gi.get("tor", (0, 12))[0])
+    sec_beam(x + 600, oys + 11500 - 800 - _hk, int(gi["b"]), int(gi["h"]), gi["top"], gi["bot"], gi["s"], "TYPICAL (TOP & BOTTOM FULL LENGTH)", sd=gi.get("sd", 6), nl=gi.get("nl", 2), side=gi.get("tor", (0, 12))[0])
     _im = [s_["imf"] for s_ in gi["spans"] if s_.get("imf")]
     if _im:                                            # มยผ. 1301/1302-61 ข้อ 5.2.7: closer stirrups over 2h from both column faces
         T(x + 1700, oys + 11150, "SEISMIC: STIRRUP @%.3f OVER %.2f m (2h) FROM EACH COLUMN FACE, FIRST <= 50 mm ; MID @%.3f" % (min(m_["s_end"] for m_ in _im) / 100, max(m_["l_end"] for m_ in _im) / 100, gi["s"] / 100), 85, "S-STIRRUP")
@@ -398,8 +403,8 @@ for sm in [x for x in BEAM_SPANS if x.get("mod")]:          # spans edited on th
     x = oxs + col * 7000; sid_ = "%s-%d" % (sm["line"], sm["span_no"])
     T(x + 1700, oys + 11500, "%s* (%s) EDITED" % (sm["orig"], sid_), 200)
     _hk = sm["h"] * 10 * 5.0; _y1 = oys + 11500 - 800 - _hk
-    sec_beam(x + 600, _y1, int(sm["b"]), int(sm["h"]), sm["top"], sm["bot"], sm["stir"]["s"], "END (top layer2 L/%d)" % sm.get("cut", 4), top2=sm["top2"], sd=sm.get("sd", 6), side=sm.get("tor", (0, 12))[0])
-    sec_beam(x + 600, _y1 - _hk - 1600, int(sm["b"]), int(sm["h"]), sm["top"], sm["bot"], sm["stir"]["s"], "MID (bottom layer2 3L/4)", bot2=sm["bot2"], sd=sm.get("sd", 6), side=sm.get("tor", (0, 12))[0])
+    sec_beam(x + 600, _y1, int(sm["b"]), int(sm["h"]), sm["top"], sm["bot"], sm["stir"]["s"], "END (top layer2 L/%d)" % sm.get("cut", 4), top2=sm["top2"], sd=sm.get("sd", 6), nl=sm.get("nl", 2), side=sm.get("tor", (0, 12))[0])
+    sec_beam(x + 600, _y1 - _hk - 1600, int(sm["b"]), int(sm["h"]), sm["top"], sm["bot"], sm["stir"].get("s2") or sm["stir"]["s"], "MID (bottom layer2 3L/4)", bot2=sm["bot2"], sd=sm.get("sd", 6), nl=sm.get("nl", 2), side=sm.get("tor", (0, 12))[0])
     col += 1
 for cv in CBEAMS:                                  # curved beams: one section (same bars along the whole arc)
     d_ = cv["des"]; x = oxs + col * 7000
@@ -410,11 +415,26 @@ for cv in CBEAMS:                                  # curved beams: one section (
 ox2, oy2 = 0, -46000
 border(ox2 - 3000, oy2 - 2500, 56000, 16000, "COLUMN / PEDESTAL / FOOTING / SLAB / ROOF STEEL DETAILS")
 for i, (t, sec) in enumerate(COL_TYPES.items()):
-    x = ox2 + i * 2700; y = oy2 + 8000; k = 4.0; b = sec["b"] * 10 * k
-    rect(x, y, b, b, "S-CONC"); cc = MAT["cover"] * 10 * k
-    rect(x + cc, y + cc, b - 2 * cc, b - 2 * cc, "S-STIRRUP")
-    r = sec["db"] / 2 * k; o = cc + 6 * k + r
-    for p in [(o, o), (b - o, o), (o, b - o), (b - o, b - o)] + ([(b / 2, o), (b / 2, b - o), (o, b / 2), (b - o, b / 2)] if sec["n"] >= 8 else []): msp.add_circle((x + p[0], y + p[1]), r, dxfattribs={"layer": "S-REBAR"})
+    x = ox2 + i * 2700; y = oy2 + 8000; k = 4.0; b = sec["b"] * 10 * k; hh_ = sec["h"] * 10 * k
+    rect(x, y, b, hh_, "S-CONC"); cc = MAT["cover"] * 10 * k
+    rect(x + cc, y + cc, b - 2 * cc, hh_ - 2 * cc, "S-STIRRUP")
+    r = sec["db"] / 2 * k
+    BR_ = col_bars(sec["b"], sec["h"], sec["n"], sec["db"], [c_ for c_ in COLUMNS if c_["type"] == t][0]["tie"][0] / 10.0, MAT["cover"])
+    for (bx_, by_) in BR_: msp.add_circle((x + b / 2 + bx_ * 10 * k, y + hh_ / 2 + by_ * 10 * k), r, dxfattribs={"layer": "S-REBAR"})
+    XS = sorted(set(round(b / 2 + p[0] * 10 * k, 3) for p in BR_)); YS = sorted(set(round(hh_ / 2 + p[1] * 10 * k, 3) for p in BR_)); xm_, ym_ = XS[1:-1], YS[1:-1]
+    tp_ = TIE_ALIAS.get([c_ for c_ in COLUMNS if c_["type"] == t][0].get("tp", "S"), "S"); tp_ = TIE_ALIAS.get(tp_, tp_)
+    L_ = lambda a_, b_: msp.add_line((x + a_[0], y + a_[1]), (x + b_[0], y + b_[1]), dxfattribs={"layer": "S-STIRRUP"})
+    if tp_ == "X":                                # crossties at every middle bar
+        for x_ in xm_: L_((x_, cc), (x_, hh_ - cc))
+        for y_ in ym_: L_((cc, y_), (b - cc, y_))
+    elif tp_ == "D":                              # diamond through the mid-face bars
+        q_ = [(b / 2, cc + 3 * k), (b - cc - 3 * k, hh_ / 2), (b / 2, hh_ - cc - 3 * k), (cc + 3 * k, hh_ / 2)]
+        for j in range(4): L_(q_[j], q_[(j + 1) % 4])
+    elif tp_ == "H":                              # inner hoop round the middle bars of each face pair
+        if len(xm_) >= 2: rect(x + xm_[0] - r - 3 * k, y + cc + 3 * k, xm_[-1] - xm_[0] + 2 * r + 6 * k, hh_ - 2 * cc - 6 * k, "S-STIRRUP")
+        elif xm_: L_((xm_[0], cc), (xm_[0], hh_ - cc))
+        if len(ym_) >= 2: rect(x + cc + 3 * k, y + ym_[0] - r - 3 * k, b - 2 * cc - 6 * k, ym_[-1] - ym_[0] + 2 * r + 6 * k, "S-STIRRUP")
+        elif ym_: L_((cc, ym_[0]), (b - cc, ym_[0]))
     T(x + b / 2, y - 300, "%s %dx%d %d-DB%d %s" % (t, sec["b"], sec["h"], sec["n"], sec["db"], [c_ for c_ in COLUMNS if c_["type"] == t][0]["tie_str"]), 110)
     _ids = [c["id"] for c in COLUMNS if c["type"] == t]
     for j_ in range(0, len(_ids), 8): T(x + b / 2, y - 520 - 170 * (j_ // 8), ("COLUMNS: " if j_ == 0 else "") + ",".join(_ids[j_:j_ + 8]), 90)
@@ -586,13 +606,14 @@ if FLAT and FLAT["panels"]:                          # flat-slab roof for the 3D
                                         checks=[dict(where=ch["where"], ax=ch["ax"], Vu=r3(ch["Vu"]), Mu=r3(ch["Mu"]), v=r3(ch["v"]), phivc=r3(ch["phivc"]), ok=bool(ch["ok"])) for ch in v["checks"]]) for c_, v in FLAT["cols"].items()},
                          col_P={c_: [r3(v[0]), r3(v[1])] for c_, v in FLAT["col_P"].items()}, col_M={c_: [r3(v[0]), r3(v[1])] for c_, v in FLAT["col_M"].items()}, qto={k: (v if isinstance(v, dict) else r3(v)) for k, v in FLAT["qto"].items()}, auto=bool((ROOF_EDIT.get("flat") or {}).get("auto", True)), cover=MAT["cover_slab"],
                          method=FLAT.get("method", "ddm"), ddm_checks=FLAT.get("ddm_checks", []), fem=FLAT.get("fem"))
-model["loads"]["slabs"] = [dict(id=z["id"], kind=z["kind"], DL=LOAD["SDL"] + SLAB_DL, SDL_included=LOAD["SDL"], LL=LOAD["LL"]) for z in SLABS]
+model["loads"]["slabs"] = [dict(id=z["id"], kind=z["kind"], DL=r3(z.get("qD", LOAD["SDL"] + SLAB_DL)), SDL_included=LOAD["SDL"], LL=r3(z.get("qL", LOAD["LL"]))) for z in SLABS]
 model["loads"]["slabs"] += [dict(id=cs["id"], kind="cant", DL=r3(cs["qD"]), SDL_included=LOAD["SDL"], LL=r3(cs["qL"])) for cs in CSLABS]
 model["loads"]["torsion"] = [dict(line=lid, a=r3(a_), b=r3(b_), tD=r3(tD), tL=r3(tL), src=src) for lid, lst in TORQ.items() for a_, b_, tD, tL, src in lst]
 _CSK = ("id", "line", "side", "a", "b", "Lc", "t", "db", "s", "Ptip", "qD", "qL", "mode", "bw", "room", "level", "orient", "Mu", "Vu", "As", "Asmin", "Ause", "smax",
         "phiVc", "tmin", "defl", "dlim", "s_dist", "anch", "inner", "ok", "wD", "wL", "tD", "tL")
 _CCK = ("kind", "l2", "Lc1", "Lc2", "px", "py", "sx", "sy")
-model["cslabs"] = [dict({k: cs[k] for k in _CSK}, **{k: cs[k] for k in _CCK if k in cs}, x=list(cs["x"]), y=list(cs["y"]), checks=[[t_, bool(o_)] for t_, o_ in cs["checks"]]) for cs in CSLABS]
+model["cslabs"] = [dict({k: cs[k] for k in _CSK}, **{k: cs[k] for k in _CCK if k in cs}, x=list(cs["x"]), y=list(cs["y"]), checks=[[t_, bool(o_)] for t_, o_ in cs["checks"]],
+                        **({"llfix": 1} if "LL" in ((EDITS.get("cs") or {}).get(cs["id"]) or {}) else {})) for cs in CSLABS]      # LL given for this panel: not rescaled with the LL setting
 model["loads"]["roof_area_load"] = dict(DL=r3(ROOF_D), LL=ROOF_L)
 json.dump(conv(model), open(P_DIR + "/out/Structural_Model_3D.json", "w"), ensure_ascii=False, indent=1)
 print("json updated")
@@ -612,7 +633,7 @@ for l in LINES:
     # include both sides of shear jumps at supports / point loads: use V_l and V_r
     diag.append(dict(line=l["id"], level=_xlv(l), orient=l["orient"], fixed=r3(l["fixed"]), z_top=(l["z"] if _UPL(l) else GEO["floor_top"]) if l["level"] == F else (l["z"] if l["level"] == MID else ZR_), steel=l["mat"] == ST,
                      h=l["h_"], supports=[r3(s[1]) for s in l["sups"]], EIe=r3(EIe),
-                     x=[r3(xs[i]) for i in idx], Mmax=[r3(r["Mu_max"][i]) for i in idx], Mmin=[r3(r["Mu_min"][i]) for i in idx],
+                     x=[r3(xs[i]) for i in idx], Mmax=[r3(r["Mu_max"][i]) for i in idx], Mmin=[r3(r["Mu_min"][i]) for i in idx], Mmin_d=[r3(v_) for v_ in design_Mmin(l["id"])[idx]],
                      Ms=[r3(r["Ms"][i]) for i in idx],
                      Vl_max=[r3(r["Vu_max_V_l"][i]) for i in idx], Vl_min=[r3(r["Vu_min_V_l"][i]) for i in idx],
                      Vr_max=[r3(r["Vu_max_V_r"][i]) for i in idx], Vr_min=[r3(r["Vu_min_V_r"][i]) for i in idx],
@@ -624,25 +645,28 @@ print("diagrams added; max service deflection", mx)
 
 # ---- editable base for in-browser re-analysis (appended)
 eb_lines = []
+# walls with their own weight in project.json (imported / plan review): the engine keeps that weight → the page does not rescale it with the wall settings
+_WFIX = {(w_[0], round(float(w_[1]), 3), round(float(w_[2]), 3)) for w_ in (PROJ.get("walls") or []) if w_[3] not in (None, "auto")}
 for l in LINES:
     items = []
     for k, (s1, s2, w, src) in enumerate(l["D"]):
         if src == "SW": continue
-        items.append(dict(id="%s-D%d" % (l["id"], k), case="D", kind="u", s1=r3(s1), s2=r3(s2), w=r3(w), src=src))
+        items.append(dict(id="%s-D%d" % (l["id"], k), case="D", kind="u", s1=r3(s1), s2=r3(s2), w=r3(w), src=src,
+                          **({"fix": 1} if str(src).startswith("WALL") and (l["id"], round(float(s1), 3), round(float(s2), 3)) in _WFIX else {})))
     for k, it in enumerate(l["L"]):
         s1, s2, w = it[:3]; src = it[3] if len(it) > 3 else "LL"
         items.append(dict(id="%s-L%d" % (l["id"], k), case="L", kind="u", s1=r3(s1), s2=r3(s2), w=r3(w), src=src))
-    eb_lines.append(dict(wcap=(WALL_CAP(l["id"]) if WALL_CAP(l["id"]) < 1e8 else None), dels=[k_ + 1 for k_ in range(len(l["sups"]) - 1) if "%s-%d" % (l["id"], k_ + 1) in DEL_SPANS], z=(l["z"] if (l["level"] == MID or _UPL(l)) else None), lev=l.get("lev", 1), bw=r3(l["b_"]), btype=BTYPE.get(l["id"], "main"), rel=REL_IN.get(l["id"]) or {"pin": [], "free": []}, id=l["id"], level=_xlv(l), orient=l["orient"], fixed=r3(l["fixed"]), a=r3(l["a"]), b=r3(l["b"]), mat=l["mat"],
+    eb_lines.append(dict(**({"upf": True} if _UPL(l) else {}), wcap=(WALL_CAP(l["id"]) if WALL_CAP(l["id"]) < 1e8 else None), dels=[k_ + 1 for k_ in range(len(l["sups"]) - 1) if "%s-%d" % (l["id"], k_ + 1) in DEL_SPANS], z=(l["z"] if (l["level"] == MID or _UPL(l)) else None), lev=l.get("lev", 1), bw=r3(l["b_"]), btype=BTYPE.get(l["id"], "main"), rel=REL_IN.get(l["id"]) or {"pin": [], "free": []}, id=l["id"], level=_xlv(l), orient=l["orient"], fixed=r3(l["fixed"]), a=r3(l["a"]), b=r3(l["b"]), mat=l["mat"],
                          z_top=(l["z"] if _UPL(l) else GEO["floor_top"]) if l["level"] == F else (l["z"] if l["level"] == MID else ZR_),
-                         points=[dict(pos=r3(p[0]), PD=r3(p[1]), PL=r3(q[1]), src=p[2]) for p, q in zip(l["PD"], l["PL"]) if p[2] in ("CS", "TR", "RG", "STAIR")],
+                         points=[dict(pos=r3(p[0]), PD=r3(p[1]), PL=r3(q[1]), src=p[2]) for p, q in zip(l["PD"], l["PL"]) if p[2] in ("CS", "TR", "RG", "STAIR") or str(p[2]).startswith("USER-")],      # user point loads already applied by the engine (edits.user kind p) are part of the base
                          sups=[[s[0], r3(s[1])] for s in l["sups"]], marks=l["marks"], items=items))
 eb_cols = []
 for c in COLUMNS:
     f = ([x for x in FOOT if x["id"] == c["id"]] or [dict(FOOT[0], planted=True) if FOOT else None])[0]
-    eb_cols.append(dict(fl=(COL3D.get(c["id"]) if D3 else None), fm=[r3(c["Mx"]), r3(c["My"]), r3(c["Mpx"]), r3(c["Mpy"]), r3(c["Mbx"]), r3(c["Mby"])] if c.get("mom_src") == "frame" else None, ku=COLKE.get(c["id"]) or None, sl=dict(K=r3(c["sl_c"]["K"]), klr=r3(c["sl_c"]["klr"]), lim=c["sl_c"]["lim"], kind=c["sl_c"]["kind"], delta=r3(c["sl_c"]["delta"])),
-                        sd=[COLEDIT[c["id"]]["b"], COLEDIT[c["id"]]["h"]] if c["id"] in COLEDIT else [COL0["b"], COL0["h"]], id=c["id"], type=c["type"], upper=c["upper"], planted=bool(c.get("planted")), pbase=PLANT_BASE.get(c["id"]), x=c["x"], y=c["y"], b=c["sec"]["b"], h=c["sec"]["h"], n=c["sec"]["n"], db=c["sec"]["db"], td=c["tie"][0], ts=c["tie"][1],
+    eb_cols.append(dict(sln=SLN.get(c["id"]), fl=(COL3D.get(c["id"]) if D3 else None), fm=[r3(c["Mx"]), r3(c["My"]), r3(c["Mpx"]), r3(c["Mpy"]), r3(c["Mbx"]), r3(c["Mby"])] if c.get("mom_src") == "frame" else None, ku=COLKE.get(c["id"]) or None, sl=dict(K=r3(c["sl_c"]["K"]), klr=r3(c["sl_c"]["klr"]), lim=c["sl_c"]["lim"], kind=c["sl_c"]["kind"], delta=r3(c["sl_c"]["delta"])),
+                        sd=[COLEDIT[c["id"]]["b"], COLEDIT[c["id"]]["h"]] if c["id"] in COLEDIT else ([DIMC[c["id"]][0]["b"], DIMC[c["id"]][0]["h"]] if c["id"] in DIMC else [COL0["b"], COL0["h"]]), dim=list(COL_DIMS[c["id"]]) if c["id"] in COL_DIMS else None, id=c["id"], type=c["type"], upper=c["upper"], planted=bool(c.get("planted")), pbase=PLANT_BASE.get(c["id"]), x=c["x"], y=c["y"], b=c["sec"]["b"], h=c["sec"]["h"], n=c["sec"]["n"], db=c["sec"]["db"], td=c["tie"][0], ts=c["tie"][1], tp=c.get("tp_in", "auto"), tpr=c.get("tp", "S"),
                         curve=[[r3(m), r3(p)] for m, p in c["curve"]["pts"]], phiPnmax=r3(c["curve"]["phiPnmax"]),
-                        pd=(dict(b=c["psec"]["b"], h=c["psec"]["h"], n=c["psec"]["n"], db=c["psec"]["db"], td=c["ptie"][0], ts=c["ptie"][1], type=c["ptype"],
+                        pd=(dict(b=c["psec"]["b"], h=c["psec"]["h"], n=c["psec"]["n"], db=c["psec"]["db"], td=c["ptie"][0], ts=c["ptie"][1], tp=c.get("ptp_in", "auto"), type=c["ptype"],
                                  curve=[[r3(m), r3(p)] for m, p in c["pcurve"]["pts"]], phiPnmax=r3(c["pcurve"]["phiPnmax"])) if c["ped_edited"] else None),
                         ftg=dict(type=f["type"], kind=f.get("kind", "pile"), B=f["B"], L=f.get("L", f["B"]), t=f["t"], n=f["n"], ny=f.get("ny", f["n"]), db=f.get("db", 12),
                                  qnet=r3(f["qnet"]), npile=f["npile"], pile=f.get("kind", "pile") == "pile", piles=[[r3(p_[0]), r3(p_[1])] for p_ in f.get("piles", [])],
@@ -655,20 +679,24 @@ model["edit_base"] = dict(order=ORDER, lines=eb_lines, columns=eb_cols,
                           params=dict(fc=MAT["fc"], fy=MAT["fy"], fys=MAT["fys"], Ec=r3(MAT["Ec"]), cover=COVER_USER["cover"], cover_ftg=MAT["cover_ftg"], cover_slab=COVER_USER["cover_slab"], fire_h=FIRE_H, nstory=NSTORY, story_h=STORY_H[1:],
                                       std=STD, std_name=CODE["name"], kD=KD, kL=KL, D14=D14, phi_b=PHI_B, phi_v=PHI_V, phi_c=PHI_C, phi_strain=CODE["phi_strain"],
                                       E_combos=[list(c_) for c_ in CODE["E_combos"]], W_combos=[list(c_) for c_ in CODE["W_combos"]], seis=SEIS, wind=WIND, diaph=DIAPH, wind_prov=__import__("wind_th").PROV, seis_tab=dict(SS=__import__("seis_th").SS, BASIN=__import__("seis_th").BASIN, BASIN_SA={str(k): v for k, v in __import__("seis_th").BASIN_SA.items()}), wind_groups=__import__("wind_th").GROUPS, wind_res=({k: v for k, v in WINDR.items() if k != "Vi"} if WINDR.get("on") else None),
-                                      wind_geo=dict(heave=r3(GEO["floor_top"] + sum(STORY_H) + 0.20), htot=r3(sum(STORY_H)), rise=r3(ROOF_RISE), axis=ROOF_AXIS, slope=LOAD["slope_deg"]),
+                                      wind_geo=dict(heave=round(GEO["floor_top"] + sum(STORY_H) + 0.20, 9), htot=round(sum(STORY_H), 9), rise=round(ROOF_RISE, 9), axis=ROOF_AXIS, slope=LOAD["slope_deg"]),
                                       meta=dict(project=META["project"], owner=META["owner"], engineer=META["engineer"], license=META["license"], location=META["location"]), par=PAR, qa=LOAD["qa"] * 1000, pile_Pa=LOAD["pile_Pa"], pile_b=LOAD["pile_b"], pile=LOAD["pile"], pile_L=LOAD["pile_L"], pile_cat=PILE_CAT,
                                       soil_gamma=GEO["soil_gamma"], mu=LOAD["mu"], pile_Ha=LOAD["pile_Ha"], pile_Ta=LOAD["pile_Ta"],
                                       ftg_latr={c_: {k_: [round(float(x_), 2) for x_ in v_] for k_, v_ in r_.items()} for c_, r_ in FTG_LATR.items()},
                                       roof_upc=(dict(p=round(ROOF_UPC["p"], 2), A=round(ROOF_UPC["A"], 2), col={k_: round(v_, 1) for k_, v_ in ROOF_UPC["col"].items() if k_ not in NO_UPPER}) if ROOF_UPC else None), loads=dict(SDL=LOAD["SDL"], LL=LOAD["LL"], roof_DL=LOAD["roof_DL"], roof_LL=LOAD["roof_LL"], wall_unit=LOAD["wall_unit"],
-                                      wall_h=LOAD["wall_h"], wall20_unit=LOAD["wall20_unit"], wall20_h=LOAD["wall20_h"], LL_stair=LOAD["LL_stair"], slab_DL=SLAB_DL, roof_D=ROOF_D, roof_steel=ROOF_STEEL_SW, cos=COS),
-                                      col_h=GEO["col_h"], ped_h=r3(ped_h), ftg_t=GEO["ftg_t"], gamma=2400.0, Df=Df, Es=MAT["steel_E"], Fb=Fb, Fv=Fv, steel_method=STEEL_METHOD, skd=SKD, skl=SKL, col_K=float(PAR.get("col_K") or 1.0), col_mode=PAR.get("col_mode") or "auto", col_moment=COL_MOM,
+                                      wall_h=LOAD["wall_h"], wall20_unit=LOAD["wall20_unit"], wall20_h=LOAD["wall20_h"], set=dict(wall20_h="wall20_h" in PAR, wall20_unit="wall20_unit" in PAR), LL_stair=LOAD["LL_stair"], slab_DL=SLAB_DL, roof_D=ROOF_D, roof_steel=ROOF_STEEL_SW, cos=COS),
+                                      col_h=GEO["col_h"], ped_h=r3(ped_h), ftg_t=GEO["ftg_t"], gamma=2400.0, Df=Df, Es=MAT["steel_E"], Fb=Fb, Fv=Fv, col_shape=COL_SHAPE, col_min=bool(COLMIN), stub=(STUB if COLMIN else {}), analysis=ANALYSIS, steel_method=STEEL_METHOD, skd=SKD, skl=SKL, col_K=float(PAR.get("col_K") or 1.0), col_mode=PAR.get("col_mode") or "auto", col_moment=COL_MOM,
                                       flat_method=(FLAT.get("method") if FLAT else (PAR.get("flat_method") or (ROOF_EDIT.get("flat") or {}).get("method") or "ddm"))))
 model["cpl"] = {c: dict(D=v[0], L=v[1]) for c, v in CPL.items()}
+model["roof_cpts"] = {c: [round(v[0], 2), round(v[1], 2)] for c, v in ((ROOF_AUTO_RES or {}).get("CPTS") or {}).items()} if ROOF_AUTO else {}
 model["stairs"] = [dict(id=d["id"], type=d["g"]["type"], w=d["g"]["w"], riser=round(d["g"]["riser"], 4), tread=d["g"]["tread"], n=d["g"]["n"], t=d["t"],
-                        zb=d["g"]["zb"], zt=d["g"]["zt"], ok=bool(d["ok"]), main="DB12@%.2f" % d["s_main"], sup=d["sup"], notes=d["notes"],
+                        zb=d["g"]["zb"], zt=d["g"]["zt"], ok=bool(d["ok"]), main="DB%d@%.3f" % (d["det"].get("db", 12), d["s_main"]), top="DB%d@%.3f L=%.2f" % (d["det"].get("tdb", 12), d["det"]["s_top"], d["det"]["L_top"]), t_min=d["det"].get("t_min"), user=d["det"].get("user") or {}, chk=[[t_, bool(o_)] for t_, o_ in d["det"].get("chk", [])], dist="RB9@%.3f" % d["det"]["s_dist"], cross=round(d["det"]["L_cross"], 2), detailing=d["det"]["txt"], sup=d["sup"], notes=d["notes"],
                         flights=[dict(a=list(f["a"]), b=list(f["b"]), d=list(f["d"]), n=f["n"], z0=round(f["z0"], 4), z1=round(f["z1"], 4), run=f["run"]) for f in d["g"]["flights"]],
                         landings=[dict(c=list(L["c"]), sx=L["sx"], sy=L["sy"], z=round(L["z"], 4)) for L in d["g"]["landings"]],
-                        posts=[dict(p=list(p["p"]), h=round(p["h"], 3)) for p in d["posts"]], st=d["st"]) for d in STAIR_DES]
+                        posts=[dict(p=list(p["p"]), h=round(p["h"], 3)) for p in d["posts"]], st=d["st"], Mu=round(float(d["Mu"]), 1), Mn=round(float(d["det"]["Mneg"]), 1), Vu=round(float(d["Vu"]), 1),
+                        lands=[{k_: (round(v_, 3) if isinstance(v_, float) else v_) for k_, v_ in L_.items()} for L_ in (d["det"].get("lands") or [])], land_posts=d["det"].get("land_posts") or [],
+                        land=({k_: {q_: (round(v_, 3) if isinstance(v_, float) else v_) for q_, v_ in d["det"]["land"][k_].items() if q_ != "chk"} for k_ in ("beam", "post")} if d["det"].get("land") else None),
+                        fem=({k_: (round(v_, 1) if isinstance(v_, float) else v_) for k_, v_ in d["det"]["fem"].items() if k_ in ("n", "Mp", "Mn", "w")} if d["det"].get("fem") else None)) for d in STAIR_DES]
 def _spec_of(sec):
     if isinstance(sec, Sec): return dict(sec.spec)
     return dict(type="box", H=round(sec[1] * 10, 1), B=round(sec[0] * 10, 1), t=round(sec[2] * 10, 2))
@@ -685,12 +713,28 @@ model["uplift"] = UPLIFT
 model["wallw"] = WALLW
 model["tor3d"] = TOR3D
 model["mom3d"] = MOM3D
+model["mext"] = EXTM                     # ACI 6.5.2 floor of the exterior end moments (span id -> [M left, M right], kg-m) — same rule on the page
+model["metadata"]["frame_ig"] = FRAME_IG
+model["metadata"]["fb_key"] = dict(seis=PAR.get("seis") or {}, frame_ig=FRAME_IG, analysis=ANALYSIS)
+model["metadata"]["analysis"] = ANALYSIS; model["metadata"]["analysis_on"] = "fem" if FEM_ON else "frame"      # FEM only for 1-storey / explicit-level buildings
+model["metadata"]["slab_fem"] = SLAB_FEM if FEM_ON else {}      # the page drops mom3d when these differ (engine FB_SIG)
 model["floors"] = {str(m_): v_ for m_, v_ in FVAR.items()}           # per-floor plans (6C) as the engine used them (cascaded spans)
 model["fsql"] = FSQL; model["floor_info"] = FLOOR_INFO; model["sdl0"] = LOAD["SDL"]
 # structural walls / lift cores: input records, legs, design summary (page: drawing, model check, info) ; elements for the JSON / SketchUp
 _bt = lambda db: ("RB%d" if db == 9 else "DB%d") % db
-model["swalls_in"] = SWALLS_IN; model["sw_full"] = bool(SWALL.get("full", True)) if SWALL.get("on") else True
+model["swalls_in"] = SWALLS_IN; model["pools_in"] = POOLS_IN; model["sw_full"] = bool(SWALL.get("full", True)) if SWALL.get("on") else True
+def _pbar(r): return dict(db=r["db"], s=r["s"], txt="DB%d@%.3f" % (r["db"], r["s"]), As=round(r["As"], 2), Areq=round(r["Areq"], 2), fs=round(r["fs"]), fsmax=round(r["fsmax"]), ok=bool(r["ok"]))
+model["pools"] = [dict(id=p_["id"], lev=p_["lev"], z=round(p_["z"], 3), x=list(p_["x"]), y=list(p_["y"]), Hw=p_["Hw"], H=round(p_["H"], 3), fb=round(p_["H"] - p_["Hw"], 3),
+                       tw=p_["tw"], tb=p_["tb"], sunk=p_["sunk"], fc=p_["fc"], ok=bool(p_["ok"]), placed=bool(p_["placed"]), cells=p_["cells"], replaced=p_["replaced"], notes=p_["notes"], mid=p_.get("mid"), mid_spans=p_.get("mid_spans", []), low_lines=p_.get("low_lines", []), drop_h=p_.get("drop_h", 0.0), cols_in=p_.get("cols_in", []), clear=p_.get("clear"), clear_min=p_.get("clear_min"),
+                       walls={k_: dict(v_in=_pbar(p_["WD"][k_]["v_in"]), v_out=_pbar(p_["WD"][k_]["v_out"]), h_in=_pbar(p_["WD"][k_]["h_in"]), h_out=_pbar(p_["WD"][k_]["h_out"]),
+                                       Mv=round(p_["W"][k_]["Mv_in"]), Mh=round(p_["W"][k_]["Mh_in"]), top=p_["W"][k_].get("top", "free"), Rt={q_: round(v_) for q_, v_ in (p_["W"][k_].get("Rt_side") or {}).items()}, N=round(p_["W"][k_]["N"]), Vu=round(p_["WD"][k_]["Vu"]), phiVc=round(p_["WD"][k_]["phiVc"])) for k_ in ("x", "y")},
+                       base={k_: _pbar(p_["BD"][k_]) for k_ in ("xn", "yn", "xp", "yp")}, rim_lines=p_.get("rim_lines") or {}, rim_del=[dict(side=d_["side"], spans=d_["spans"], beams=d_["beams"], to=d_.get("to"), loads=d_.get("loads", []), seg=[[g_[0], round(g_[1], 3), round(g_[2], 3)] for g_ in d_["seg"]]) for d_ in (p_.get("rim_del") or [])], top=p_.get("top", "auto"), on_wall=[{k_: (float(v_) if isinstance(v_, float) else v_) for k_, v_ in o_.items()} for o_ in (p_.get("on_wall") or [])], wall_w=round(p_["wall_w"]), qD=round(p_["qD"]),
+                       seis=({k_: dict(Ci=round(v_["Ci"], 3), Cc=round(v_["Cc"], 3), Tc=round(v_["Tc"], 2), dmax=round(v_["dmax"], 3), Md=round(v_["Md"])) for k_, v_ in p_["S"].items()} if p_.get("S") else None),
+                       checks=[[t_, bool(o_)] for t_, o_ in p_["checks"]], qty={k_: (round(v_, 3) if not isinstance(v_, dict) else {str(a_): round(b_, 2) for a_, b_ in v_.items()}) for k_, v_ in p_["qty"].items()})
+                  for p_ in (POOLS or [])]
 model["swall_res"] = dict(on=bool(SWALL.get("on")), special=SWALL.get("special"), frac=SWALL.get("frac"), dual=SWALL.get("dual"),
+                          coll=[{k_: (round(float(v_), 2) if isinstance(v_, (int, float)) and not isinstance(v_, bool) else v_) for k_, v_ in c_.items()} for c_ in (globals().get("COLLECT") or [])],
+                          diaph=[{k_: (round(float(v_), 2) if isinstance(v_, (int, float)) and not isinstance(v_, bool) else v_) for k_, v_ in c_.items()} for c_ in (globals().get("DIAPH_SH") or [])],
     legs=[dict(id=q_["leg"]["id"], wall=q_["leg"]["wall"], ok=bool(q_["ok"]), ratio=r3(q_["ratio"]), t=q_["t"], lw=r3(q_["lw"] / 100.0), Ve=r3(q_["Ve"]), phiVn=r3(q_["hor"]["phiVn"]),
                Mu=r3(q_["gov"]["case"]["Mu"]), Pu=r3(q_["gov"]["case"]["Pu"]), phiMn=r3(q_["gov"]["phiMn"]), F={k_: r3(v_) for k_, v_ in q_["F"].items()},
                vert="%s @%.0f ซม. (%s)" % (_bt(q_["ver"]["db"]), q_["ver"]["s"], "2 แผง" if q_["curt"] == 2 else "1 แผง"), hor="%s @%.0f ซม." % (_bt(q_["hor"]["db"]), q_["hor"]["s"]),
@@ -698,7 +742,7 @@ model["swall_res"] = dict(on=bool(SWALL.get("on")), special=SWALL.get("special")
                checks=[[c_[0], bool(c_[1]), c_[2]] for c_ in q_["checks"]], hw=r3(q_.get("hw") or SWALL.get("hw") or 0),
                rb=dict(curt=q_["curt"], dbh=q_["hor"]["db"], sh=q_["hor"]["s"], dbv=q_["ver"]["db"], sv=q_["ver"]["s"], nb=q_["ver"]["nb"], dbb=q_["ver"]["dbb"]), user=bool(q_.get("user"))) for q_ in (SWALL.get("legs") or [])],
     roofs={k_: {kk_: (r3(vv_) if isinstance(vv_, float) else vv_) for kk_, vv_ in v_.items()} for k_, v_ in (SWALL.get("roofs") or {}).items()},
-    walls=[dict(id=w_["id"], ok=bool(w_["ok"]), ftg={k_: (r3(v_) if isinstance(v_, float) else v_) for k_, v_ in w_["ftg"].items() if k_ in ("Bx", "By", "t", "X", "Y", "qmax", "qa", "db", "s", "ok", "otm_ok", "kind", "piles", "npile", "Pmax", "Pmin", "Pa", "pit", "ztop", "s_pile", "As", "As_prov", "v_ok", "as_ok", "user", "nx", "ny")}) for w_ in (SWALL.get("walls") or [])])
+    walls=[dict(id=w_["id"], ok=bool(w_["ok"]), ftg={k_: (r3(v_) if isinstance(v_, float) else v_) for k_, v_ in w_["ftg"].items() if k_ in ("Bx", "By", "t", "X", "Y", "qmax", "qa", "db", "s", "ok", "otm_ok", "kind", "piles", "npile", "Pmax", "Pmin", "Pa", "Pg", "Pt", "q_g", "d", "ext", "tdb", "ts", "As_t", "As_t_prov", "at_ok", "Mup", "sump", "sump_ng", "pit", "ztop", "s_pile", "As", "As_prov", "v_ok", "as_ok", "user", "nx", "ny")}) for w_ in (SWALL.get("walls") or [])])
 _zb_sw = GEO["ftg_base"] + GEO["ftg_t"]
 for g_ in SW_LEGS:
     q_ = next((x_ for x_ in (SWALL.get("legs") or []) if x_["leg"]["id"] == g_["id"]), None)
@@ -741,3 +785,11 @@ model["curves"] = [dict(id=c["id"], level=c["level"], z=c["z"], p1=list(c["p1"])
                    for c in CBEAMS]
 json.dump(conv(model), open(P_DIR + "/out/Structural_Model_3D.json", "w"), ensure_ascii=False, indent=1)
 print("edit_base added")
+
+# ---------------------------------------------------------------- drawings in the office style of the user's sample DWG (dxf_style/style_ref.dxf)
+try:
+    from dxf_style.writer import build as _build_styled
+    _p, _sh = _build_styled(dict(globals(), P_DIR=P_DIR, MEM=MEM))
+    print("styled drawings:", os.path.basename(_p), len(_sh), "plan sheets")
+except Exception as _e:
+    import traceback; traceback.print_exc(); print("styled drawings: skipped (%s)" % _e)

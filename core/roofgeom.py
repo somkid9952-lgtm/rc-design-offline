@@ -147,7 +147,7 @@ if ROOF_AUTO:
     ROOF_GEOM = dict(_R["geom"]); TRIS = _R["TRIS"]; FACES = {}
     P1 = P2 = P3 = P4 = P5 = P6 = None
     ROOF_GEOM_3D = dict(faces=TRIS, members=MEM, eave_z=round(ZE, 3), seat_z=round(GEO.get("z_roof_seat", ZR_), 3), slope_deg=LOAD["slope_deg"], overhang=OV,
-                        auto=_R["stats"], outline=[list(p) for p in _R["outline"]], **({"outlines": [[list(p) for p in o_] for o_ in _R["outlines"]]} if _R.get("outlines") else {}))
+                        auto=_R["stats"], outline=[list(p) for p in _R["outline"]], fp0=[list(map(float, r_)) for r_ in (_R.get("fp0") or [])], rcols=_R.get("rcols") or [], **({"outlines": [[list(p) for p in o_] for o_ in _R["outlines"]]} if _R.get("outlines") else {}))
     LEN_BY_KIND = {k: 0.0 for k in ("rafter", "purlin", "ridge", "hip", "valley", "post", "truss", "trusspost", "plate")}
     CNT_BY_KIND = {k: 0 for k in LEN_BY_KIND}
     for m in MEM: LEN_BY_KIND[m["kind"]] += m["length"]; CNT_BY_KIND[m["kind"]] += 1

@@ -217,6 +217,8 @@ def apply(P, plan, walls=None):
                 k = int(o.get("lev") or 1); z = dict(id=o["id"], mark={"plank": "PS", "twoway": "S1", "ground": "GS"}.get(o.get("kind"), "S1"), kind=o.get("kind") or "twoway",
                                                      x=[float(v) for v in o["x"]], y=[float(v) for v in o["y"]], span="x" if (o["x"][1] - o["x"][0]) <= (o["y"][1] - o["y"][0]) else "y", room="พื้น (แปลน 2 มิติ)")
                 if k > 1: z["lev"] = k
+                _t = [q["top"] for q in _slabs(P, k) if "top" in q]
+                if _t: z["top"] = max(set(_t), key=_t.count)          # the level's usual slab top (engine needs it on level 1)
                 # a slab drawn over an older one of the same level replaces it (the page hides slabs the last Run could not load, so the user may draw
                 # over one without seeing it — two slabs on one area would load the beams twice)
                 S_ = _slabs(P, k); ov_ = [q for q in S_ if min(q["x"][1], z["x"][1]) - max(q["x"][0], z["x"][0]) > 0.05 and min(q["y"][1], z["y"][1]) - max(q["y"][0], z["y"][0]) > 0.05]

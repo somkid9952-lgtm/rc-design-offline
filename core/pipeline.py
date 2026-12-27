@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Run the skill's steps from Python (no bash) — used by run_fast.sh / run_full.sh in the skill workspace and by the offline program RCDesign.
   python3 pipeline.py fast|full [project dir]        คำนวณ + BOQ + JSON/DXF + หน้าโมเดล  /  ทุกไฟล์รวมรายงาน PDF และ SketchUp
-  python3 pipeline.py import <dwg|dxf|pdf> <workdir> [plan index|auto | scale for PDF] [page]   แบบโครงสร้าง → project.json (dxf_import / pdf_import)
+  python3 pipeline.py import <dwg|dxf|pdf|mgt> <workdir> [plan index|auto | scale for PDF] [page]   แบบโครงสร้าง → project.json (dxf_import / pdf_import)
   python3 pipeline.py levels <dwg|dxf|pdf> <workdir> [more files …]                           หลายระดับ (levels_import.py)
   python3 pipeline.py arch <pdf|dwg|dxf> <workdir> [scale] [page|auto] [open] [span] [slab]    แปลนสถาปัตย์อย่างเดียว (arch_import)
 Each step is a separate Python process (the scripts keep their state in module globals) ; progress(pct, text) lines go to stdout as
@@ -34,6 +34,7 @@ def run(mode="fast", pdir=None):
     env = {"RC_PROJ_DIR": pdir, "PYTHONIOENCODING": "utf-8", "MPLBACKEND": "Agg"}
     os.makedirs(os.path.join(pdir, "out"), exist_ok=True)
     t0 = time.time()
+    open(os.path.join(pdir, "out", "run_start.txt"), "w").write("%.0f %s" % (t0, mode))       # build_viewer: a PDF older than this run start is shown as an old set
     try: os.remove(os.path.join(pdir, "out", "autopass_log.json"))
     except OSError: pass
     ef = os.path.join(pdir, "edits.json")
@@ -42,9 +43,10 @@ def run(mode="fast", pdir=None):
         r = step("autopass.py", cwd=pdir, env=env)
         open(os.path.join(pdir, "out", "autopass_run.txt"), "w", encoding="utf-8").write(r.stdout)
     progress(15, "วิเคราะห์และออกแบบ")
-    for _ in range(8):
+    for _ in range(12):                  # feedback files (sections, 3D-frame torques / moments / lateral forces) until stable ; multi-storey frames take ~8-9 runs
         r = step("engine.py", cwd=pdir, env=env)
         if not any(l.startswith("RERUN") for l in r.stdout.splitlines()): break
+    else: print("คำเตือน: ผลวิเคราะห์ยังไม่นิ่งหลังรัน 12 รอบ (ค่าที่ป้อนกลับ: %s) — ผลหน้าเว็บอาจต่างจากรายการคำนวณเล็กน้อย" % "; ".join(l[6:60] for l in r.stdout.splitlines() if l.startswith("RERUN")))
     progress(45, "ถอดปริมาณ (QTO)"); step("qto.py", cwd=pdir, env=env)
     if mode == "full":
         progress(55, "รูปประกอบรายงาน"); step("figs2.py", cwd=pdir, env=env)
@@ -65,7 +67,7 @@ def run(mode="fast", pdir=None):
             if subprocess.run(["ruby", "-c", os.path.join(out, "Structural_Model_3D_SketchUp.rb")], capture_output=True).returncode != 0: raise RuntimeError("SketchUp .rb syntax")
     zp = os.path.join(out, "CAD_SketchUp_Files.zip")
     with zipfile.ZipFile(zp, "w", zipfile.ZIP_DEFLATED) as z:
-        for n in ("Structural_Details.dxf", "Structural_Model_3D.dae", "Structural_Model_3D_SketchUp.rb"):
+        for n in ("Structural_Drawings.dxf", "Structural_Details.dxf", "Structural_Model_3D.dae", "Structural_Model_3D_SketchUp.rb"):
             if os.path.exists(os.path.join(out, n)): z.write(os.path.join(out, n), n)
     progress(94, "หน้าโมเดล 3D"); step("build_viewer.py", cwd=pdir, env=env)
     if os.environ.get("RC_APP") != "1" and os.path.exists(os.path.join(HERE, "test_viewer.py")) and rcenv.npm("three/build/three.min.js"):
@@ -161,6 +163,10 @@ def import_dxf(src, wd, pi="auto"):
     for i, s in enumerate(("cols", "grids", "beams", "panels", "marks_dxf", "lines", "assemble", "overlay")):
         progress(20 + i * 9, "อ่านแบบ: " + s); istep(os.path.join(H, s + ".py"), cwd=wd)
     if istep("stairs_single.py", wd, cwd=wd, check=False).returncode != 0: NOTES.append("stairs: skipped")
+    try:                                    # lift shafts of the plan → lift cores (lifts_read)
+        import lifts_read
+        for t_ in lifts_read.add_single(wd): print(t_)
+    except Exception as e_: NOTES.append("lifts: skipped (%s)" % e_)
     return os.path.join(wd, "project.json")
 
 
@@ -200,6 +206,8 @@ if __name__ == "__main__":
         elif a[0] == "import":
             src, wd = a[1], a[2]
             if src.lower().endswith(".pdf"): import_pdf(src, wd, *(a[3:5]))
+            elif src.lower().endswith(".mgt"):                   # analysis model in .mgt text format → explicit-level project (mgt_import.py)
+                os.makedirs(wd, exist_ok=True); progress(20, "อ่านไฟล์ .mgt"); r = step("mgt_import.py", os.path.abspath(src), os.path.abspath(wd), quiet=False)
             else: import_dxf(src, wd, *(a[3:4]))
             print("done: %s" % os.path.join(wd, "project.json"))
         elif a[0] == "arch": import_arch(a[1], a[2], *a[3:8]); print("done: %s" % os.path.join(a[2], "project.json"))

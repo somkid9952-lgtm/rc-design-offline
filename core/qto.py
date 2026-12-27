@@ -58,6 +58,10 @@ for S in STRAPS:
                              dexc=dexc, exc=exc, lean=lean, sand=sand, backfill=backfill, n_top=S["n_top"], db_top=S["db_top"], Lt=Lt, wt=wt, n_bot=S["n_bot"], db_bot=S["db_bot"], Lb=Lb, wb=wb,
                              s_st=S["s_st"] / 100, nst=nst, Lst=Lst, ws=ws))
 # ---------------- pedestals & columns
+def tie_inner(b, hh, tp, sec_):
+    """extra bar length (m) of one tie set beyond the outer hoop (engine.tie_coef: crossties / diamond / inner hoops)"""
+    bi, hi = b - 2 * COVER, hh - 2 * COVER; A, B, K, Dg = tie_coef(tp, sec_)
+    return A * bi + B * hi + K * HOOK + Dg * 4 * math.hypot(bi / 2, hi / 2)
 def nzone(L, s, se=None, le=0.0):
     """number of stirrups / ties over a clear length L at spacing s, with the closer spacing se over le at both ends (มยผ. 1301/1302-61 ข้อ 5.2.7) — same as the Excel formula"""
     if se and se < s - 1e-9:
@@ -69,19 +73,19 @@ def seis_zone(d):
     if d.get("zone") == "ตลอดความสูง": return d["s0"] / 100.0, None, 0.0
     return None, d.get("s0", d.get("s_end")) / 100.0, d.get("l0", d.get("l_end", 0.0)) / 100.0
 for c in COLUMNS:
-    s = c["psec"]; b = s["b"] / 100; hh = s["h"] / 100; n = s["n"]; db = s["db"]; td, ts = c.get("ptie", (6, 0.15))   # pedestal (own section if edited)
+    s = c["psec"]; b = s["b"] / 100; hh = s["h"] / 100; n = s["n"]; db = s["db"]; td, ts = c.get("ptie", (6, 0.15)); tp_ = c.get("ptp", "S")   # pedestal (own section if edited)
     hp = ped_h
     _so, se_p, le_p = seis_zone(c.get("imf_p"))
     if _so: ts = min(ts, _so)
-    tie_len = 2 * ((b - 2 * COVER) + (hh - 2 * COVER)) + 2 * HOOK
+    tie_len = 2 * ((b - 2 * COVER) + (hh - 2 * COVER)) + 2 * HOOK + tie_inner(b, hh, tp_, s)
     if not c.get("planted"): QTO["pedestal"].append(dict(id=c["id"], type=c["ptype"], b=b, hh=hh, h=hp, n=n, db=db, td=td, ts=ts,
                                 conc=b * hh * hp, form=2 * (b + hh) * hp,
                                 Lmain=hp + 0.30 + 40 * db / 1000, wmain=n * (hp + 0.30 + 40 * db / 1000) * BAR_W[db],
-                                ntie=nzone(hp, ts, se_p, le_p), Ltie=tie_len, se=se_p, le=le_p,
+                                ntie=nzone(hp, ts, se_p, le_p), Ltie=tie_len, tp=tp_, tcoef=tie_coef(tp_, s), se=se_p, le=le_p,
                                 wtie=nzone(hp, ts, se_p, le_p) * tie_len * BAR_W[td]))
     if c["id"] in NO_UPPER: continue          # stair posts: pedestal only
-    s = c["sec"]; b = s["b"] / 100; hh = s["h"] / 100; n = s["n"]; db = s["db"]; td, ts = c.get("tie", (6, 0.15))
-    tie_len = 2 * ((b - 2 * COVER) + (hh - 2 * COVER)) + 2 * HOOK
+    s = c["sec"]; b = s["b"] / 100; hh = s["h"] / 100; n = s["n"]; db = s["db"]; td, ts = c.get("tie", (6, 0.15)); tp_ = c.get("tp", "S")
+    tie_len = 2 * ((b - 2 * COVER) + (hh - 2 * COVER)) + 2 * HOOK + tie_inner(b, hh, tp_, s)
     # depth of the deepest RC roof beam framing into this column (deducted from the column height) ; steel roof beams sit on the column top → nothing
     hrb = max([LN[l_]["h_"] for l_ in LN if LN[l_]["level"] == Rf and LN[l_]["mat"] != ST and any(s_[0] == c["id"] for s_ in LN[l_]["sups"])] or [0.0])
     Hc = COLH.get(c["id"], GEO["col_h"]) + (HAB(c["id"]) if NSTORY > 1 else 0.0)     # per-column height (Quick Action) else the storey height ; storeys 2..N above (6D: to the level it reaches)
@@ -92,7 +96,7 @@ for c in COLUMNS:
     QTO["column"].append(dict(id=c["id"], type=c["type"], b=b, hh=hh, H=Hc, hrb=hrb, hn=hn, n=n, db=db, td=td, ts=ts,
                               conc=b * hh * hn, form=2 * (b + hh) * hn,
                               Lmain=Hc + 0.30 + (min(NSTORY, COLTOP(c["id"]) - 1) - 1) * 40 * db / 1000.0, wmain=n * (Hc + 0.30 + (min(NSTORY, COLTOP(c["id"]) - 1) - 1) * 40 * db / 1000.0) * BAR_W[db],          # footing anchorage 0.30 + one lap 40db at every floor above
-                              ntie=nzone(hn, ts, se_c, le_c), Ltie=tie_len, se=se_c, le=le_c,
+                              ntie=nzone(hn, ts, se_c, le_c), Ltie=tie_len, tp=tp_, tcoef=tie_coef(tp_, s), se=se_c, le=le_c,
                               wtie=nzone(hn, ts, se_c, le_c) * tie_len * BAR_W[td]))
 # ---------------- beams
 def col_w(sid):
@@ -105,14 +109,31 @@ for s in BEAM_SPANS:
     nt, dt = s["top"]; nb, dbb = s["bot"]
     st = s["stir"]["s"] / 100
     Ls = 2 * ((b - 2 * COVER) + (h - 2 * COVER)) + 2 * HOOK
-    _so, se_b, le_b = seis_zone(s.get("imf")); ns = nzone(Ln, st, se_b, le_b)
+    nl_ = s.get("nl", 2)                     # 3 legs: + crosstie (height + 2 hooks) ; 4 legs: + inner hoop round the middle bars (~ 1/3 of the width)
+    if nl_ == 3: Ls += (h - 2 * COVER) + 2 * HOOK
+    elif nl_ == 4: Ls += 2 * ((b - 2 * COVER) / 3 + (h - 2 * COVER)) + 2 * HOOK
+    _so, se_b, le_b = seis_zone(s.get("imf"))
+    if s["stir"].get("s2"):                  # page: ends L/4 at s, middle half at s2 (the closer of this and the seismic end zone)
+        st = s["stir"]["s2"] / 100; se_b = min(se_b or 9.0, s["stir"]["s"] / 100); le_b = max(le_b or 0.0, Ln / 4)
+    ns = nzone(Ln, st, se_b, le_b)
     QTO["beam"].append(dict(id="%s-%d" % (s["line"], s["span_no"]), level=s["level"], storey=LN[s["line"]].get("lev", 1), group=s["group"], orig=s["orig"],
                             b=b, h=h, L=s["L"], Ln=Ln, conc=b * h * Ln, form=(b + 2 * h) * Ln,
                             nt=nt, dt=dt, Lt=s["L"] + 2 * anch(dt), nb=nb, db=dbb, Lb=s["L"] + 2 * anch(dbb),
-                            ss=st, ns=ns, Ls=Ls, sd=s.get("sd", 6), se=se_b, le=le_b,
+                            ss=st, ns=ns, Ls=Ls, sd=s.get("sd", 6), nl=nl_, se=se_b, le=le_b,
                             n2t=s["top2"][0], d2t=s["top2"][1], L2t=s["L"] / s.get("cut", 4) + anch(s["top2"][1]),
                             n2b=s["bot2"][0], d2b=s["bot2"][1], L2b=0.75 * s["L"],
                             ntor=s.get("tor", (0, 12))[0], dtor=s.get("tor", (0, 12))[1], Ltor=s["L"] + 2 * anch(s.get("tor", (0, 12))[1])))
+_SPB = {"%s-%d" % (s_["line"], s_["span_no"]): s_ for s_ in BEAM_SPANS}
+for st_ in STUB_INFO:                         # col_min: beam stubs past exterior columns (concrete, forms, top bars run on, bottom bars, stirrups)
+    s = _SPB.get("%s-%d" % (st_["line"], st_["span"]))
+    if not s: continue
+    b, h, Ls_ = st_["b"], st_["h"], st_["L"]; nt, dt = s["top"]; nb, dbb = s["bot"]; sd_ = s.get("sd", 6)
+    Ls = 2 * ((b - 2 * COVER) + (h - 2 * COVER)) + 2 * HOOK
+    QTO["beam"].append(dict(id="%s-หัวคาน%s" % (st_["line"], "ต้น" if st_["end"] == "a" else "ปลาย"), level=st_["level"], storey=st_["lev"], group=s["group"], orig=s["orig"],
+                            b=b, h=h, L=Ls_, Ln=Ls_, conc=b * h * Ls_, form=(b + 2 * h) * Ls_ + b * h,
+                            nt=nt, dt=dt, Lt=Ls_, nb=2, db=dbb, Lb=Ls_ + 12 * dbb / 1000.0,
+                            ss=0.10, ns=int(math.ceil(Ls_ / 0.10)) + 1, Ls=Ls, sd=sd_, nl=2, se=None, le=0.0,
+                            n2t=0, d2t=12, L2t=0.0, n2b=0, d2b=12, L2b=0.0, ntor=0, dtor=12, Ltor=0.0, stub=True))
 for it in B1_ITEMS:
     for k in range(it["n"]):
         b, h = it["b"] / 100, it["h"] / 100
@@ -152,7 +173,8 @@ def slab_q(z, kind=None):
         L9 = nx * (Lx + 0.10) + ny * (Ly + 0.10)
         d.update(t=tS, s=sS, conc=A * tS, form=2 * (Lx + Ly) * tS, sand=A * 0.05, Lrb9=L9, w9=L9 * BAR_W[9], plank=0, mesh=0, topping=0)
     return d
-for z in SLABS: QTO["slab"].append(slab_q(z))
+for z in SLABS:
+    if not z.get("pool"): QTO["slab"].append(slab_q(z))          # pool base cells: QTO["pool"]
 _SLZ = {z["id"]: z for z in SLABS}
 # curved (segment) slabs between the chord and the arc: written as an equivalent rectangle chord × area/chord (same area, concrete, formwork)
 for cv in CBEAMS:
@@ -261,17 +283,22 @@ if SWALL.get("on"):
             be_ = q_["be"]; hb_ = min(hw_, max(g_["lw"], q_["gov"]["case"]["Mu"] / max(4 * q_["gov"]["case"]["Vu"], 1e-6)))
             d.update(dbe=be_["db"], ne=2 * (cel(hb_ / (be_["s"] / 100.0)) + 1), Le=2 * (be_["L"] / 100.0 + (q_["t"] - 2 * MAT["cover"]) / 100.0) + (be_["legs"] - 2) * (q_["t"] - 2 * MAT["cover"]) / 100.0 + 0.20)
         QTO["swall"].append(d)
-    for wid_, r_ in (SWALL.get("roofs") or {}).items():          # lift-roof slab: lw = length X, hw = width Y, t ; DB12 @0.20 both ways, top + bottom
-        Lx_, Ly_ = r_["x"][1] - r_["x"][0], r_["y"][1] - r_["y"][0]; nX = 2 * (cel(Ly_ / 0.20) + 1); nY = 2 * (cel(Lx_ / 0.20) + 1)
+    for wid_, r_ in (SWALL.get("roofs") or {}).items():          # lift-roof slab: lw = length X, hw = width Y, t ; bottom mesh both ways (designed, roof_design) + top bars L/4 at the walls
+        Lx_, Ly_ = r_["x"][1] - r_["x"][0], r_["y"][1] - r_["y"][0]; sb_ = float(r_.get("s") or 20) / 100.0; st_ = float(r_.get("ts") or 20) / 100.0; lt_ = float(r_.get("Ltop") or 0.4) + 0.30
+        nX = cel(Ly_ / sb_) + 1; nY = cel(Lx_ / sb_) + 1; nT = 2 * (cel(Ly_ / st_) + 1) + 2 * (cel(Lx_ / st_) + 1)
         QTO["swall"].append(dict(id="%s-ROOF" % wid_, wall=wid_, roof=True, lw=Lx_, t=r_["t"], hw=Ly_, conc=Lx_ * Ly_ * r_["t"], form=Lx_ * Ly_ + 2 * (Lx_ + Ly_) * r_["t"],
-                                 dbv=12, nv=nX, Lv=Lx_ - 2 * COVER + 0.30, dbb=12, nb=nY, Lb=Ly_ - 2 * COVER + 0.30, dbh=0, nh=0, Lh=0.0, dbe=0, ne=0, Le=0.0))
+                                 dbv=int(r_.get("db") or 12), nv=nX + nY, Lv=(nX * (Lx_ - 2 * COVER + 0.30) + nY * (Ly_ - 2 * COVER + 0.30)) / max(nX + nY, 1),
+                                 dbb=int(r_.get("tdb") or 12), nb=nT, Lb=lt_, dbh=0, nh=0, Lh=0.0, dbe=0, ne=0, Le=0.0))
     for w_ in SWALL["walls"]:
         f_ = w_["ftg"]; A_ = f_["Bx"] * f_["By"]; sm = f_["s"] / 100.0
         nx, ny = cel(f_["By"] / sm) + 1, cel(f_["Bx"] / sm) + 1; L16 = nx * (f_["Bx"] - 2 * CF + 0.30) + ny * (f_["By"] - 2 * CF + 0.30)
+        if f_.get("sump"): sm_ = f_["sump"]; L16 += 2 * sm_["ex"] * sm_["Lx"] + 2 * sm_["ey"] * sm_["Ly"]      # bars beside the sump pit
+        stp = float(f_.get("ts") or 0) / 100.0; Ltop = ((cel(f_["By"] / stp) + 1) * (f_["Bx"] - 2 * CF + 0.30) + (cel(f_["Bx"] / stp) + 1) * (f_["By"] - 2 * CF + 0.30)) if stp > 0 else 0.0      # top mesh (pit floor / mat: T + B)
         exc = (f_["Bx"] + 0.50) * (f_["By"] + 0.50) * (DTOP + f_["t"] + float(f_.get("pit") or 0.0))      # lift pit: dug deeper by the pit depth
         QTO["swall_ftg"].append(dict(id=w_["id"], Bx=f_["Bx"], By=f_["By"], t=f_["t"], conc=A_ * f_["t"], form=2 * (f_["Bx"] + f_["By"]) * f_["t"], exc=exc, sand=A_ * 0.05, lean=A_ * 0.05,
                                      L16=L16, w16=L16 * BAR_W[int(f_.get("db") or 16)], db=int(f_.get("db") or 16), fill=max(0.0, exc - A_ * (f_["t"] + 0.10) - A_ * float(f_.get("pit") or 0.0)),
-                                     npile=int(f_.get("npile") or 0), pileL=float(LOAD["pile_L"]), pit=float(f_.get("pit") or 0.0)))
+                                     npile=int(f_.get("npile") or 0), pileL=float(LOAD["pile_L"]), pit=float(f_.get("pit") or 0.0),
+                                     Ltop=Ltop, tdb=int(f_.get("tdb") or 12), wtop=Ltop * BAR_W[int(f_.get("tdb") or 12)]))
 # ---------------- summary
 def tot(lst, k): return sum(x.get(k, 0) for x in lst)
 def rebar_beam(lst):
@@ -363,6 +390,11 @@ sw = {}
 for q in QTO["steel"]:
     sw[q["sec"]] = sw.get(q["sec"], 0) + q["n"] * q["L"] * q["w"]
 SUM["steel"] = sw
+# swimming pools (pool.py quantities: walls + base, bars by diameter, waterproofing, water stop)
+QTO["pool"] = [dict(id=p_["id"], lev=p_["lev"], Lx=p_["Lx"], Ly=p_["Ly"], H=p_["H"], tw=p_["tw"], tb=p_["tb"], **p_["qty"]) for p_ in (POOLS or [])]
+SUM["pool"] = dict(conc=sum(q["conc"] for q in QTO["pool"]), form=sum(q["form"] for q in QTO["pool"]), wp=sum(q["wp"] for q in QTO["pool"]),
+                   waterstop=sum(q["waterstop"] for q in QTO["pool"]),
+                   db={db: sum(q["rebar_db"].get(db, 0.0) for q in QTO["pool"]) for db in sorted({d for q in QTO["pool"] for d in q["rebar_db"]})}) if QTO["pool"] else None
 
 if __name__ == "__main__":
     import pprint

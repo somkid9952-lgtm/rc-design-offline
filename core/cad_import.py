@@ -82,17 +82,17 @@ def read(path):
         try:
             if k in ("TEXT", "MTEXT", "ATTRIB"):
                 p = e.dxf.insert; s = _txt(e) if k != "ATTRIB" else re.sub(r"\s+", " ", e.dxf.text or "").strip()
-                if s: T.append(dict(t=s, x=p.x, y=p.y, h=getattr(e.dxf, "height", 0) or getattr(e.dxf, "char_height", 0) or 0, layer=e.dxf.layer))
+                if s: T.append(dict(t=s, x=p.x, y=p.y, h=getattr(e.dxf, "height", 0) or getattr(e.dxf, "char_height", 0) or 0, layer=e.dxf.layer, blk=blk))
             elif k == "CIRCLE":
                 C.append(dict(x=e.dxf.center.x, y=e.dxf.center.y, r=e.dxf.radius, layer=e.dxf.layer))
             elif k == "LINE":
-                a, b = e.dxf.start, e.dxf.end; L.append(dict(a=(a.x, a.y), b=(b.x, b.y), layer=e.dxf.layer, lt=e.dxf.get("linetype", "")))
+                a, b = e.dxf.start, e.dxf.end; L.append(dict(a=(a.x, a.y), b=(b.x, b.y), layer=e.dxf.layer, lt=e.dxf.get("linetype", ""), blk=blk))
             elif k in ("LWPOLYLINE", "POLYLINE"):
                 pts = [(v[0], v[1]) for v in (e.get_points("xy") if k == "LWPOLYLINE" else [(v.dxf.location.x, v.dxf.location.y) for v in e.vertices])]
                 closed = e.closed if k == "LWPOLYLINE" else e.is_closed
                 if len(pts) >= 2: P.append(dict(pts=pts, closed=closed or (len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-6), layer=e.dxf.layer, blk=blk))
                 if not closed:                         # open polylines also count as lines (grid lines drawn as 2-point polylines)
-                    for p_, q_ in zip(pts[:-1], pts[1:]): L.append(dict(a=p_, b=q_, layer=e.dxf.layer, lt=e.dxf.get("linetype", ""), poly=True))
+                    for p_, q_ in zip(pts[:-1], pts[1:]): L.append(dict(a=p_, b=q_, layer=e.dxf.layer, lt=e.dxf.get("linetype", ""), poly=True, blk=blk))
             elif k == "HATCH":
                 bb = _bbox.extents([e]);
                 if bb.has_data: H.append(dict(x0=bb.extmin.x, y0=bb.extmin.y, x1=bb.extmax.x, y1=bb.extmax.y, layer=e.dxf.layer, solid=bool(e.dxf.solid_fill)))
@@ -101,11 +101,15 @@ def read(path):
     return dict(units=units, T=T, C=C, L=L, P=P, H=H, layers=sorted(set(l.dxf.name for l in doc.layers)))
 
 def _scale(units, spans):
-    if units == 4: return 0.001
-    if units == 5: return 0.01
-    if units == 6: return 1.0
-    big = sorted(spans)[len(spans) // 2] if spans else 1.0
-    return 0.001 if big > 200 else (0.01 if big > 20 else 1.0)
+    """metres per drawing unit: $INSUNITS, unless the grid spacing it gives is not a building grid (median 0.8–25 m) — a drawing in metres saved
+    with INSUNITS = mm (or the reverse) then follows the spacing guess"""
+    big = sorted(spans)[len(spans) // 2] if spans else None
+    guess = (0.001 if big > 200 else (0.01 if big > 20 else 1.0)) if big else 1.0
+    k = {4: 0.001, 5: 0.01, 6: 1.0}.get(units)
+    if k is None: return guess
+    if big and not (0.8 <= big * k <= 25.0):
+        print("หน่วยในไฟล์ (INSUNITS=%s) ให้ระยะกริด %.3f ม. — ไม่ใช่ระยะกริดอาคาร: ใช้หน่วยจากระยะกริดแทน (%g ม./หน่วย)" % (units, big * k, guess)); return guess
+    return k
 
 def bubbles(D):
     """grid bubbles = circle with a short label (A..Z, 1..99, A' , 1a) at its centre"""
@@ -227,10 +231,10 @@ def classify(D, pl):
     x0, y0, x1, y1 = pl["bbox"]; W = x1 - x0; Hh = y1 - y0
     cands = []
     for t in D["T"]:
-        if not (x0 - 0.2 * W <= t["x"] <= x1 + 0.2 * W and y0 - 0.35 * Hh <= t["y"] <= y1 + 0.15 * Hh): continue
+        if not (x0 - 0.2 * W <= t["x"] <= x1 + 0.4 * W and y0 - 0.35 * Hh <= t["y"] <= y1 + 0.15 * Hh): continue      # titles may sit right of the plan's foot
         for kind, rx in KIND_RX:
             if re.search(rx, t["t"], re.I) and re.search(r"แปลน|ผัง|PLAN", t["t"], re.I):
-                dist = 0 if y0 <= t["y"] <= y1 and x0 <= t["x"] <= x1 else min(abs(t["y"] - y0), abs(t["y"] - y1))
+                dist = 0 if y0 <= t["y"] <= y1 and x0 <= t["x"] <= x1 else min(abs(t["y"] - y0), abs(t["y"] - y1)) + max(0.0, t["x"] - x1, x0 - t["x"])
                 cands.append((dist, -t["h"], kind, t["t"])); break
     if not cands and pl.get("auto"):                   # auto plan (columns only, tight box): the title sits further below / beside it
         for t in D["T"]:

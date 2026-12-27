@@ -1,0 +1,2131 @@
+{
+ "cantilevers": [
+  [
+   "F-X2",
+   0.43,
+   "F-Y11"
+  ],
+  [
+   "F-X9",
+   1.28,
+   "C10"
+  ],
+  [
+   "F-Y11",
+   1.49,
+   "C4"
+  ],
+  [
+   "F-Y22",
+   1.26,
+   "F-X7"
+  ]
+ ],
+ "eccentric": [],
+ "assumed_cols": [],
+ "dropped": [],
+ "cols": {
+  "C1": [
+   0.0,
+   0.0
+  ],
+  "C2": [
+   3.6,
+   0.0
+  ],
+  "C3": [
+   6.85,
+   0.0
+  ],
+  "C4": [
+   0.0,
+   3.0
+  ],
+  "C5": [
+   3.6,
+   3.0
+  ],
+  "C6": [
+   6.85,
+   3.0
+  ],
+  "C7": [
+   0.0,
+   5.5
+  ],
+  "C8": [
+   3.6,
+   5.5
+  ],
+  "C9": [
+   6.85,
+   5.5
+  ],
+  "C10": [
+   0.0,
+   8.5
+  ],
+  "C11": [
+   3.6,
+   8.5
+  ],
+  "C12": [
+   6.85,
+   8.5
+  ],
+  "C13": [
+   1.85,
+   12.0
+  ],
+  "C14": [
+   6.85,
+   12.0
+  ]
+ },
+ "lines": [
+  {
+   "id": "F-X1",
+   "orient": "x",
+   "fixed": 0.0,
+   "a": 0.0,
+   "b": 6.85,
+   "sups": [
+    [
+     "C1",
+     0.0
+    ],
+    [
+     "C2",
+     3.6
+    ],
+    [
+     "C3",
+     6.85
+    ]
+   ],
+   "marks": [
+    "B2",
+    "B2"
+   ],
+   "rel": {
+    "pin": [],
+    "free": []
+   }
+  },
+  {
+   "id": "F-X2",
+   "orient": "x",
+   "fixed": 1.51,
+   "a": -0.43,
+   "b": 3.6,
+   "sups": [
+    [
+     "FREE",
+     -0.43
+    ],
+    [
+     "F-Y11",
+     0.0
+    ],
+    [
+     "F-Y13",
+     3.6
+    ]
+   ],
+   "marks": [
+    "B2",
+    "B2"
+   ],
+   "rel": {
+    "pin": [],
+    "free": [
+     0
+    ]
+   }
+  },
+  {
+   "id": "F-X3",
+   "orient": "x",
+   "fixed": 3.0,
+   "a": 0.0,
+   "b": 6.85,
+   "sups": [
+    [
+     "C4",
+     0.0
+    ],
+    [
+     "C5",
+     3.6
+    ],
+    [
+     "C6",
+     6.85
+    ]
+   ],
+   "marks": [
+    "B5",
+    "B5"
+   ],
+   "rel": {
+    "pin": [],
+    "free": []
+   }
+  },
+  {
+   "id": "F-X4",
+   "orient": "x",
+   "fixed": 4.1,
+   "a": 3.6,
+   "b": 6.85,
+   "sups": [
+    [
+     "F-Y13",
+     3.6
+    ],
+    [
+     "F-Y23",
+     6.85
+    ]
+   ],
+   "marks": [
+    "B2"
+   ],
+   "rel": {
+    "pin": [],
+    "free": []
+   }
+  },
+  {
+   "id": "F-X5",
+   "orient": "x",
+   "fixed": 4.24,
+   "a": 5.75,
+   "b": 6.85,
+   "sups": [
+    [
+     "F-Y22",
+     5.75
+    ],
+    [
+     "F-Y23",
+     6.85
+    ]
+   ],
+   "marks": [
+    "B2"
+   ],
+   "rel": {
+    "pin": [],
+    "free": []
+   }
+  },
+  {
+   "id": "F-X6",
+   "orient": "x",
+   "fixed": 4.49,
+   "a": 5.75,
+   "b": 6.85,
+   "sups": [
+    [
+     "F-Y22",
+     5.75
+    ],
+    [
+     "F-Y23",
+     6.85
+    ]
+   ],
+   "marks": [
+    "B2"
+   ],
+   "rel": {
+    "pin": [],
+    "free": []
+   }
+  },
+  {
+   "id": "F-X7",
+   "orient": "x",
+   "fixed": 5.5,
+   "a": 0.0,
+   "b": 6.85,
+   "sups": [
+    [
+     "C7",
+     0.0
+    ],
+    [
+     "C8",
+     3.6
+    ],
+    [
+     "C9",
+     6.85
+    ]
+   ],
+   "marks": [
+    "B5",
+    "B5"
+   ],
+   "rel": {
+    "pin": [],
+    "free": []
+   }
+  },
+  {
+   "id": "F-X8",
+   "orient": "x",
+   "fixed": 8.5,
+   "a": 0.0,
+   "b": 6.85,
+   "sups": [
+    [
+     "C10",
+     0.0
+    ],
+    [
+     "C11",
+     3.6
+    ],
+    [
+     "C12",
+     6.85
+    ]
+   ],
+   "marks": [
+    "B5",
+    "B5"
+   ],
+   "rel": {
+    "pin": [],
+    "free": []
+   }
+  },
+  {
+   "id": "F-X9",
+   "orient": "x",
+   "fixed": 9.12,
+   "a": -0.35,
+   "b": 1.28,
+   "sups": [
+    [
+     "FREE",
+     -0.35
+    ],
+    [
+     "C10",
+     0.0
+    ],
+    [
+     "FREE",
+     1.28
+    ]
+   ],
+   "marks": [
+    "B1",
+    "B1"
+   ],
+   "rel": {
+    "pin": [],
+    "free": [
+     0,
+     2
+    ]
+   }
+  },
+  {
+   "id": "F-Y10",
+   "orient": "y",
+   "fixed": -0.43,
+   "a": 1.51,
+   "b": 3.0,
+   "sups": [
+    [
+     "F-X2",
+     1.51
+    ],
+    [
+     "C4",
+     3.0
+    ]
+   ],
+   "marks": [
+    "B1"
+   ],
+   "rel": {
+    "pin": [],
+    "free": []
+   }
+  },
+  {
+   "id": "F-Y11",
+   "orient": "y",
+   "fixed": 0.0,
+   "a": 1.51,
+   "b": 8.5,
+   "sups": [
+    [
+     "FREE",
+     1.51
+    ],
+    [
+     "C4",
+     3.0
+    ],
+    [
+     "C7",
+     5.5
+    ],
+    [
+     "C10",
+     8.5
+    ]
+   ],
+   "marks": [
+    "BC",
+    "B4",
+    "B4"
+   ],
+   "rel": {
+    "pin": [],
+    "free": [
+     0
+    ]
+   }
+  },
+  {
+   "id": "F-Y12",
+   "orient": "y",
+   "fixed": 1.85,
+   "a": 3.0,
+   "b": 5.5,
+   "sups": [
+    [
+     "F-X3",
+     3.0
+    ],
+    [
+     "F-X7",
+     5.5
+    ]
+   ],
+   "marks": [
+    "B2"
+   ],
+   "rel": {
+    "pin": [],
+    "free": []
+   }
+  },
+  {
+   "id": "F-Y13",
+   "orient": "y",
+   "fixed": 3.6,
+   "a": 0.0,
+   "b": 5.5,
+   "sups": [
+    [
+     "C2",
+     0.0
+    ],
+    [
+     "C5",
+     3.0
+    ],
+    [
+     "C8",
+     5.5
+    ]
+   ],
+   "marks": [
+    "B5",
+    "B5"
+   ],
+   "rel": {
+    "pin": [],
+    "free": []
+   }
+  },
+  {
+   "id": "F-Y22",
+   "orient": "y",
+   "fixed": 5.75,
+   "a": 4.24,
+   "b": 8.5,
+   "sups": [
+    [
+     "FREE",
+     4.24
+    ],
+    [
+     "F-X7",
+     5.5
+    ],
+    [
+     "F-X8",
+     8.5
+    ]
+   ],
+   "marks": [
+    "B2",
+    "B2"
+   ],
+   "rel": {
+    "pin": [],
+    "free": [
+     0
+    ]
+   }
+  },
+  {
+   "id": "F-Y23",
+   "orient": "y",
+   "fixed": 6.85,
+   "a": 0.0,
+   "b": 12.0,
+   "sups": [
+    [
+     "C3",
+     0.0
+    ],
+    [
+     "C6",
+     3.0
+    ],
+    [
+     "C9",
+     5.5
+    ],
+    [
+     "C12",
+     8.5
+    ],
+    [
+     "C14",
+     12.0
+    ]
+   ],
+   "marks": [
+    "B4",
+    "B4",
+    "B4",
+    "B3"
+   ],
+   "rel": {
+    "pin": [],
+    "free": []
+   }
+  }
+ ],
+ "order": [
+  "F-X1",
+  "F-Y10",
+  "F-X2",
+  "F-Y12",
+  "F-X3",
+  "F-X4",
+  "F-X5",
+  "F-X6",
+  "F-Y22",
+  "F-X7",
+  "F-X8",
+  "F-X9",
+  "F-Y11",
+  "F-Y13",
+  "F-Y23"
+ ],
+ "slabs": [
+  {
+   "id": "PS-1",
+   "mark": "PS",
+   "kind": "plank",
+   "x": [
+    3.6,
+    6.85
+   ],
+   "y": [
+    0.0,
+    3.0
+   ],
+   "span": "y",
+   "room": "พื้น PS (TOF+0.45)",
+   "top": 0.45
+  },
+  {
+   "id": "PS-2",
+   "mark": "PS",
+   "kind": "plank",
+   "x": [
+    0.0,
+    3.6
+   ],
+   "y": [
+    1.51,
+    3.0
+   ],
+   "span": "y",
+   "room": "พื้น PS (TOF+0.45)",
+   "top": 0.45
+  },
+  {
+   "id": "PS-3",
+   "mark": "PS",
+   "kind": "plank",
+   "x": [
+    5.11,
+    5.36
+   ],
+   "y": [
+    3.0,
+    4.1
+   ],
+   "span": "x",
+   "room": "พื้น PS (TOF+0.45)",
+   "top": 0.45
+  },
+  {
+   "id": "PS-4",
+   "mark": "PS",
+   "kind": "plank",
+   "x": [
+    1.85,
+    3.6
+   ],
+   "y": [
+    3.0,
+    5.5
+   ],
+   "span": "x",
+   "room": "พื้น PS (TOF+0.45)",
+   "top": 0.45
+  },
+  {
+   "id": "S1-1",
+   "mark": "S1",
+   "kind": "plank",
+   "x": [
+    3.6,
+    5.75
+   ],
+   "y": [
+    4.1,
+    5.5
+   ],
+   "span": "y",
+   "room": "พื้น S1 (TOF+0.45) — คิดเป็นทางเดียว (ขอบไม่ครบ)",
+   "top": 0.45
+  },
+  {
+   "id": "PS-5",
+   "mark": "PS",
+   "kind": "plank",
+   "x": [
+    5.75,
+    6.85
+   ],
+   "y": [
+    4.49,
+    5.5
+   ],
+   "span": "y",
+   "room": "พื้น PS (TOF+0.45)",
+   "top": 0.45
+  },
+  {
+   "id": "PS-6",
+   "mark": "PS",
+   "kind": "plank",
+   "x": [
+    0.0,
+    5.75
+   ],
+   "y": [
+    5.5,
+    8.5
+   ],
+   "span": "y",
+   "room": "พื้น PS (TOF+0.45)",
+   "top": 0.45
+  },
+  {
+   "id": "PS-7",
+   "mark": "PS",
+   "kind": "plank",
+   "x": [
+    5.75,
+    6.85
+   ],
+   "y": [
+    5.5,
+    8.5
+   ],
+   "span": "x",
+   "room": "พื้น PS (TOF+0.45)",
+   "top": 0.45
+  }
+ ],
+ "grids": {
+  "X": {
+   "D": 6.85,
+   "C": 3.6,
+   "B": 1.85,
+   "A": 0.0
+  },
+  "Y": {
+   "1": 0.0,
+   "2": 3.0,
+   "3": 5.5,
+   "4": 8.5,
+   "5": 12.0
+  }
+ },
+ "col_grid": {
+  "C1": "A1",
+  "C2": "C1",
+  "C3": "D1",
+  "C4": "A2",
+  "C5": "C2",
+  "C6": "D2",
+  "C7": "A3",
+  "C8": "C3",
+  "C9": "D3",
+  "C10": "A4",
+  "C11": "C4",
+  "C12": "D4",
+  "C13": "B5",
+  "C14": "D5"
+ },
+ "sheets": [
+  {
+   "page": 1,
+   "kind": "struct_f1",
+   "name": "แปลนโครงสร้างชั้น 1",
+   "code": "plan 0",
+   "title": "แปลนโครงสร้างชั้น 1",
+   "used": true,
+   "guess": false,
+   "also": []
+  },
+  {
+   "page": 2,
+   "kind": "roof",
+   "name": "แปลนอเส/โครงหลังคา",
+   "code": "plan 1",
+   "title": "แปลนคานรับหลังคา",
+   "used": false,
+   "guess": false,
+   "also": []
+  },
+  {
+   "page": 3,
+   "kind": "struct_upper",
+   "name": "แปลนโครงสร้างชั้นบน",
+   "code": "plan 2",
+   "title": "แปลนโครงสร้างชั้น 2",
+   "used": false,
+   "guess": false,
+   "also": []
+  },
+  {
+   "page": 4,
+   "kind": "foundation",
+   "name": "แปลนฐานราก",
+   "code": "plan 3",
+   "title": "แปลนฐานราก",
+   "used": false,
+   "guess": false,
+   "also": []
+  },
+  {
+   "page": 5,
+   "kind": "roof",
+   "name": "แปลนอเส/โครงหลังคา",
+   "code": "plan 4",
+   "title": "แปลนโครงหลังคา",
+   "used": false,
+   "guess": false,
+   "also": []
+  }
+ ],
+ "scope": {
+  "roof_sheet": true,
+  "upper_sheet": true,
+  "foundation_sheet": true,
+  "arch_sheet": false,
+  "roof": false,
+  "levels": true
+ },
+ "walls": [],
+ "stairs": [
+  {
+   "id": "ST1",
+   "type": "L",
+   "x1": 3.732,
+   "y1": 3.615,
+   "x2": 6.232,
+   "y2": 6.6,
+   "w": 1.0,
+   "zb": 0.45,
+   "zt": 3.95,
+   "src": "import",
+   "lev": 1,
+   "box": [
+    3.6,
+    3.115,
+    6.732,
+    6.7
+   ],
+   "up": "x+",
+   "side": "lo",
+   "n1": 9
+  }
+ ],
+ "import_notes": [
+  {
+   "kind": "warn",
+   "t": "ระดับ 3 (แปลนคานรับหลังคา): ไม่พบระดับพื้น (TOF) ในผัง — สมมติสูงกว่าระดับล่าง 3.00 ม. ให้ตรวจ"
+  },
+  {
+   "kind": "fix",
+   "t": "L2-F-X11 ต่อปลายถึงเสา C7 (2.40 ม.)"
+  },
+  {
+   "kind": "fix",
+   "t": "L2-F-Y32 ต่อปลายถึงเสา C14 (1.79 ม.)"
+  },
+  {
+   "kind": "wall",
+   "k": 1,
+   "t": "ระดับ 1: ไม่พบแปลนสถาปัตย์ — ไม่มีผนัง"
+  },
+  {
+   "kind": "wall",
+   "k": 2,
+   "t": "ระดับ 2: ไม่พบแปลนสถาปัตย์ — ไม่มีผนัง"
+  },
+  {
+   "kind": "wall",
+   "k": 3,
+   "t": "ระดับ 3: ไม่พบแปลนสถาปัตย์ — ไม่มีผนัง"
+  },
+  {
+   "kind": "lift",
+   "t": "ลิฟต์ LIFT1 ปล่องใน 1.65 × 2.30 ม. ผนัง 20 ซม. ศูนย์กลาง (0.92, 4.25) ไม่มีช่องประตู ; พบในผังระดับ 1, 2, 3 → ถึงหลังคา (อ่านจากชื่อเลเยอร์/บล็อกลิฟต์) ; ไม่พบช่องประตูในแบบ — ตั้งเป็นกล่องปิด (กำหนดด้านประตูในหน้าโมเดล)"
+  },
+  {
+   "kind": "stair",
+   "t": "บันได ST1: ปลายบันไดวางบนคานรับ (ล่าง 3.73→3.60, บน 6.60→6.70)"
+  },
+  {
+   "kind": "stair",
+   "t": "บันได ST1: ช่วงที่ 2 อ่านจากผังชั้นบน (ผังชั้นนี้เขียนเฉพาะช่วงแรก + เส้นตัด)"
+  },
+  {
+   "kind": "stair",
+   "t": "บันได ST1 (หักฉาก (L)) (3.73, 3.62) ระดับ 1 → 2 กว้าง 1.00 ม. 18 ลูกนอนในแบบ จากผังโครงสร้าง ; ตัดเส้นขอบบันไดที่อ่านเป็นคาน 2 แนว (F-X5, F-X6)"
+  }
+ ],
+ "plan_review": true,
+ "planted_cols": [],
+ "plan_levels": [
+  {
+   "k": 1,
+   "name": "ชั้นล่าง",
+   "z": 0.45,
+   "plan": 0,
+   "title": "แปลนโครงสร้างชั้น 1"
+  },
+  {
+   "k": 2,
+   "name": "ชั้น 2",
+   "z": 3.95,
+   "plan": 2,
+   "title": "แปลนโครงสร้างชั้น 2"
+  },
+  {
+   "k": 3,
+   "name": "หลังคา",
+   "z": 6.95,
+   "plan": 1,
+   "title": "แปลนคานรับหลังคา"
+  }
+ ],
+ "upper": {
+  "2": {
+   "lines": [
+    {
+     "id": "L2-F-X1",
+     "orient": "x",
+     "fixed": 0.0,
+     "a": 0.0,
+     "b": 3.6,
+     "sups": [
+      [
+       "C1",
+       0.0
+      ],
+      [
+       "C2",
+       3.6
+      ]
+     ],
+     "marks": [
+      "B5"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-X2",
+     "orient": "x",
+     "fixed": 0.0,
+     "a": 3.6,
+     "b": 6.85,
+     "sups": [
+      [
+       "C2",
+       3.6
+      ],
+      [
+       "C3",
+       6.85
+      ]
+     ],
+     "marks": [
+      "B5"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-X3",
+     "orient": "x",
+     "fixed": 3.0,
+     "a": 0.0,
+     "b": 3.6,
+     "sups": [
+      [
+       "C4",
+       0.0
+      ],
+      [
+       "C5",
+       3.6
+      ]
+     ],
+     "marks": [
+      "B5"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-X4",
+     "orient": "x",
+     "fixed": 3.0,
+     "a": 3.6,
+     "b": 6.85,
+     "sups": [
+      [
+       "C5",
+       3.6
+      ],
+      [
+       "C6",
+       6.85
+      ]
+     ],
+     "marks": [
+      "B5"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-X10",
+     "orient": "x",
+     "fixed": 5.5,
+     "a": 0.0,
+     "b": 2.4,
+     "sups": [
+      [
+       "C7",
+       0.0
+      ],
+      [
+       "L2-F-Y26",
+       2.4
+      ]
+     ],
+     "marks": [
+      "B2"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-X11",
+     "orient": "x",
+     "fixed": 5.5,
+     "a": 0.0,
+     "b": 3.6,
+     "sups": [
+      [
+       "C7",
+       0.0
+      ],
+      [
+       "C8",
+       3.6
+      ]
+     ],
+     "marks": [
+      "B3"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-X17",
+     "orient": "x",
+     "fixed": 6.7,
+     "a": 3.6,
+     "b": 6.85,
+     "sups": [
+      [
+       "L2-F-Y28",
+       3.6
+      ],
+      [
+       "L2-F-Y32",
+       6.85
+      ]
+     ],
+     "marks": [
+      "B3"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-X18",
+     "orient": "x",
+     "fixed": 6.98,
+     "a": 0.0,
+     "b": 2.4,
+     "sups": [
+      [
+       "L2-F-Y23",
+       0.0
+      ],
+      [
+       "L2-F-Y26",
+       2.4
+      ]
+     ],
+     "marks": [
+      "B2"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-X19",
+     "orient": "x",
+     "fixed": 7.8,
+     "a": 2.4,
+     "b": 6.85,
+     "sups": [
+      [
+       "L2-F-Y26",
+       2.4
+      ],
+      [
+       "L2-F-Y28",
+       3.6
+      ],
+      [
+       "L2-F-Y32",
+       6.85
+      ]
+     ],
+     "marks": [
+      "B2",
+      "B2"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-X20",
+     "orient": "x",
+     "fixed": 8.5,
+     "a": 0.0,
+     "b": 6.85,
+     "sups": [
+      [
+       "C10",
+       0.0
+      ],
+      [
+       "C11",
+       3.6
+      ],
+      [
+       "C12",
+       6.85
+      ]
+     ],
+     "marks": [
+      "B6",
+      "B6"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-X21",
+     "orient": "x",
+     "fixed": 12.0,
+     "a": 1.11,
+     "b": 6.85,
+     "sups": [
+      [
+       "FREE",
+       1.11
+      ],
+      [
+       "C13",
+       1.85
+      ],
+      [
+       "C14",
+       6.85
+      ]
+     ],
+     "marks": [
+      "B5",
+      "B5"
+     ],
+     "rel": {
+      "pin": [],
+      "free": [
+       0
+      ]
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-Y22",
+     "orient": "y",
+     "fixed": -0.43,
+     "a": 1.61,
+     "b": 3.0,
+     "sups": [
+      [
+       "FREE",
+       1.61
+      ],
+      [
+       "C4",
+       3.0
+      ]
+     ],
+     "marks": [
+      "B1"
+     ],
+     "rel": {
+      "pin": [],
+      "free": [
+       0
+      ]
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-Y23",
+     "orient": "y",
+     "fixed": 0.0,
+     "a": 0.0,
+     "b": 8.5,
+     "sups": [
+      [
+       "C1",
+       0.0
+      ],
+      [
+       "C4",
+       3.0
+      ],
+      [
+       "C7",
+       5.5
+      ],
+      [
+       "C10",
+       8.5
+      ]
+     ],
+     "marks": [
+      "B1",
+      "B4",
+      "B4"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-Y24",
+     "orient": "y",
+     "fixed": 1.85,
+     "a": 3.0,
+     "b": 5.5,
+     "sups": [
+      [
+       "L2-F-X3",
+       3.0
+      ],
+      [
+       "L2-F-X10",
+       5.5
+      ]
+     ],
+     "marks": [
+      "B2"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-Y25",
+     "orient": "y",
+     "fixed": 1.85,
+     "a": 8.5,
+     "b": 12.0,
+     "sups": [
+      [
+       "L2-F-X20",
+       8.5
+      ],
+      [
+       "C13",
+       12.0
+      ]
+     ],
+     "marks": [
+      "B2"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-Y26",
+     "orient": "y",
+     "fixed": 2.4,
+     "a": 5.5,
+     "b": 8.5,
+     "sups": [
+      [
+       "L2-F-X11",
+       5.5
+      ],
+      [
+       "L2-F-X20",
+       8.5
+      ]
+     ],
+     "marks": [
+      "B3"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-Y27",
+     "orient": "y",
+     "fixed": 3.05,
+     "a": 0.0,
+     "b": 3.0,
+     "sups": [
+      [
+       "L2-F-X1",
+       0.0
+      ],
+      [
+       "L2-F-X3",
+       3.0
+      ]
+     ],
+     "marks": [
+      "B2"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-Y28",
+     "orient": "y",
+     "fixed": 3.6,
+     "a": 3.0,
+     "b": 12.0,
+     "sups": [
+      [
+       "C5",
+       3.0
+      ],
+      [
+       "C8",
+       5.5
+      ],
+      [
+       "C11",
+       8.5
+      ],
+      [
+       "L2-F-X21",
+       12.0
+      ]
+     ],
+     "marks": [
+      "B4",
+      "B4",
+      "B4"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-Y29",
+     "orient": "y",
+     "fixed": 4.68,
+     "a": 3.0,
+     "b": 6.7,
+     "sups": [
+      [
+       "L2-F-X4",
+       3.0
+      ],
+      [
+       "L2-F-X17",
+       6.7
+      ]
+     ],
+     "marks": [
+      "B2"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-Y31",
+     "orient": "y",
+     "fixed": 5.61,
+     "a": 3.0,
+     "b": 6.47,
+     "sups": [
+      [
+       "L2-F-X4",
+       3.0
+      ],
+      [
+       "FREE",
+       6.47
+      ]
+     ],
+     "marks": [
+      "B3"
+     ],
+     "rel": {
+      "pin": [],
+      "free": [
+       2
+      ]
+     },
+     "lev": 2
+    },
+    {
+     "id": "L2-F-Y32",
+     "orient": "y",
+     "fixed": 6.85,
+     "a": 0.0,
+     "b": 12.0,
+     "sups": [
+      [
+       "C3",
+       0.0
+      ],
+      [
+       "C6",
+       3.0
+      ],
+      [
+       "C9",
+       5.5
+      ],
+      [
+       "C12",
+       8.5
+      ],
+      [
+       "C14",
+       12.0
+      ]
+     ],
+     "marks": [
+      "B4",
+      "B4",
+      "B4",
+      "B4"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 2
+    }
+   ],
+   "slabs": [
+    {
+     "id": "L2-PS-1",
+     "mark": "PS",
+     "kind": "plank",
+     "x": [
+      0.0,
+      3.05
+     ],
+     "y": [
+      0.0,
+      3.0
+     ],
+     "span": "y",
+     "room": "พื้น PS (TOF+3.95)",
+     "top": 3.95,
+     "lev": 2
+    },
+    {
+     "id": "L2-PS-2",
+     "mark": "PS",
+     "kind": "plank",
+     "x": [
+      3.05,
+      6.85
+     ],
+     "y": [
+      0.0,
+      3.0
+     ],
+     "span": "x",
+     "room": "พื้น PS (TOF+3.95)",
+     "top": 3.95,
+     "lev": 2
+    },
+    {
+     "id": "L2-PS-3",
+     "mark": "PS",
+     "kind": "plank",
+     "x": [
+      1.85,
+      3.6
+     ],
+     "y": [
+      3.0,
+      5.5
+     ],
+     "span": "x",
+     "room": "พื้น PS (TOF+3.95)",
+     "top": 3.95,
+     "lev": 2
+    },
+    {
+     "id": "L2-PS-4",
+     "mark": "PS",
+     "kind": "plank",
+     "x": [
+      3.6,
+      4.68
+     ],
+     "y": [
+      3.0,
+      6.7
+     ],
+     "span": "x",
+     "room": "พื้น PS (TOF+3.95)",
+     "top": 3.95,
+     "lev": 2
+    },
+    {
+     "id": "L2-S1-1",
+     "mark": "S1",
+     "kind": "twoway",
+     "x": [
+      0.0,
+      2.4
+     ],
+     "y": [
+      5.5,
+      6.98
+     ],
+     "span": "2",
+     "room": "พื้น S1 (TOF+3.90)",
+     "top": 3.9,
+     "lev": 2
+    },
+    {
+     "id": "L2-PS-5",
+     "mark": "PS",
+     "kind": "plank",
+     "x": [
+      2.4,
+      3.6
+     ],
+     "y": [
+      5.5,
+      7.8
+     ],
+     "span": "x",
+     "room": "พื้น PS (TOF+3.95)",
+     "top": 3.95,
+     "lev": 2
+    },
+    {
+     "id": "L2-PS-6",
+     "mark": "PS",
+     "kind": "plank",
+     "x": [
+      3.6,
+      6.85
+     ],
+     "y": [
+      6.7,
+      7.8
+     ],
+     "span": "y",
+     "room": "พื้น PS (TOF+3.95)",
+     "top": 3.95,
+     "lev": 2
+    },
+    {
+     "id": "L2-S1-2",
+     "mark": "S1",
+     "kind": "twoway",
+     "x": [
+      0.0,
+      2.4
+     ],
+     "y": [
+      6.98,
+      8.5
+     ],
+     "span": "2",
+     "room": "พื้น S1 (TOF+3.90)",
+     "top": 3.9,
+     "lev": 2
+    },
+    {
+     "id": "L2-PS-7",
+     "mark": "PS",
+     "kind": "plank",
+     "x": [
+      2.4,
+      3.6
+     ],
+     "y": [
+      7.8,
+      8.5
+     ],
+     "span": "y",
+     "room": "พื้น PS (TOF+3.95)",
+     "top": 3.95,
+     "lev": 2
+    },
+    {
+     "id": "L2-PS-8",
+     "mark": "PS",
+     "kind": "plank",
+     "x": [
+      3.6,
+      6.85
+     ],
+     "y": [
+      7.8,
+      8.5
+     ],
+     "span": "y",
+     "room": "พื้น PS (TOF+3.95)",
+     "top": 3.95,
+     "lev": 2
+    },
+    {
+     "id": "L2-PS-9",
+     "mark": "PS",
+     "kind": "plank",
+     "x": [
+      1.85,
+      3.6
+     ],
+     "y": [
+      8.5,
+      12.0
+     ],
+     "span": "x",
+     "room": "พื้น PS (TOF+3.95)",
+     "top": 3.95,
+     "lev": 2
+    },
+    {
+     "id": "L2-PS-10",
+     "mark": "PS",
+     "kind": "plank",
+     "x": [
+      3.6,
+      6.85
+     ],
+     "y": [
+      8.5,
+      12.0
+     ],
+     "span": "y",
+     "room": "พื้น PS (TOF+3.95)",
+     "top": 3.95,
+     "lev": 2
+    }
+   ],
+   "order": [
+    "L2-F-Y27",
+    "L2-F-X1",
+    "L2-F-X2",
+    "L2-F-Y24",
+    "L2-F-X3",
+    "L2-F-Y29",
+    "L2-F-Y31",
+    "L2-F-X4",
+    "L2-F-X10",
+    "L2-F-X18",
+    "L2-F-X19",
+    "L2-F-Y26",
+    "L2-F-X11",
+    "L2-F-X17",
+    "L2-F-Y25",
+    "L2-F-X20",
+    "L2-F-Y28",
+    "L2-F-X21",
+    "L2-F-Y22",
+    "L2-F-Y23",
+    "L2-F-Y32"
+   ],
+   "cols": [
+    "C1",
+    "C10",
+    "C11",
+    "C12",
+    "C13",
+    "C14",
+    "C2",
+    "C3",
+    "C4",
+    "C5",
+    "C6",
+    "C7",
+    "C8",
+    "C9"
+   ],
+   "new_cols": []
+  },
+  "3": {
+   "lines": [
+    {
+     "id": "L3-F-X1",
+     "orient": "x",
+     "fixed": 0.0,
+     "a": 0.0,
+     "b": 6.85,
+     "sups": [
+      [
+       "C1",
+       0.0
+      ],
+      [
+       "C2",
+       3.6
+      ],
+      [
+       "C3",
+       6.85
+      ]
+     ],
+     "marks": [
+      "RB",
+      "RB"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 3
+    },
+    {
+     "id": "L3-F-X2",
+     "orient": "x",
+     "fixed": 3.0,
+     "a": 0.0,
+     "b": 6.85,
+     "sups": [
+      [
+       "C4",
+       0.0
+      ],
+      [
+       "C5",
+       3.6
+      ],
+      [
+       "C6",
+       6.85
+      ]
+     ],
+     "marks": [
+      "RB",
+      "RB"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 3
+    },
+    {
+     "id": "L3-F-X3",
+     "orient": "x",
+     "fixed": 5.5,
+     "a": 0.0,
+     "b": 6.85,
+     "sups": [
+      [
+       "C7",
+       0.0
+      ],
+      [
+       "C8",
+       3.6
+      ],
+      [
+       "C9",
+       6.85
+      ]
+     ],
+     "marks": [
+      "RB",
+      "RB"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 3
+    },
+    {
+     "id": "L3-F-X4",
+     "orient": "x",
+     "fixed": 8.5,
+     "a": 0.0,
+     "b": 6.85,
+     "sups": [
+      [
+       "C10",
+       0.0
+      ],
+      [
+       "C11",
+       3.6
+      ],
+      [
+       "C12",
+       6.85
+      ]
+     ],
+     "marks": [
+      "RB",
+      "RB"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 3
+    },
+    {
+     "id": "L3-F-X5",
+     "orient": "x",
+     "fixed": 12.0,
+     "a": 1.85,
+     "b": 6.85,
+     "sups": [
+      [
+       "C13",
+       1.85
+      ],
+      [
+       "C14",
+       6.85
+      ]
+     ],
+     "marks": [
+      "RB"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 3
+    },
+    {
+     "id": "L3-F-Y6",
+     "orient": "y",
+     "fixed": 0.0,
+     "a": 0.0,
+     "b": 8.5,
+     "sups": [
+      [
+       "C1",
+       0.0
+      ],
+      [
+       "C4",
+       3.0
+      ],
+      [
+       "C7",
+       5.5
+      ],
+      [
+       "C10",
+       8.5
+      ]
+     ],
+     "marks": [
+      "RB",
+      "RB",
+      "RB"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 3
+    },
+    {
+     "id": "L3-F-Y7",
+     "orient": "y",
+     "fixed": 1.85,
+     "a": 3.0,
+     "b": 5.5,
+     "sups": [
+      [
+       "L3-F-X2",
+       3.0
+      ],
+      [
+       "L3-F-X3",
+       5.5
+      ]
+     ],
+     "marks": [
+      "B2"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 3
+    },
+    {
+     "id": "L3-F-Y8",
+     "orient": "y",
+     "fixed": 1.85,
+     "a": 8.5,
+     "b": 12.0,
+     "sups": [
+      [
+       "L3-F-X4",
+       8.5
+      ],
+      [
+       "C13",
+       12.0
+      ]
+     ],
+     "marks": [
+      "RB"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 3
+    },
+    {
+     "id": "L3-F-Y9",
+     "orient": "y",
+     "fixed": 3.93,
+     "a": 5.5,
+     "b": 12.0,
+     "sups": [
+      [
+       "L3-F-X3",
+       5.5
+      ],
+      [
+       "L3-F-X4",
+       8.5
+      ],
+      [
+       "L3-F-X5",
+       12.0
+      ]
+     ],
+     "marks": [
+      "RB",
+      "RB"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 3
+    },
+    {
+     "id": "L3-F-Y10",
+     "orient": "y",
+     "fixed": 6.85,
+     "a": 0.0,
+     "b": 12.0,
+     "sups": [
+      [
+       "C3",
+       0.0
+      ],
+      [
+       "C6",
+       3.0
+      ],
+      [
+       "C9",
+       5.5
+      ],
+      [
+       "C12",
+       8.5
+      ],
+      [
+       "C14",
+       12.0
+      ]
+     ],
+     "marks": [
+      "RB",
+      "RB",
+      "RB",
+      "RB"
+     ],
+     "rel": {
+      "pin": [],
+      "free": []
+     },
+     "lev": 3
+    }
+   ],
+   "slabs": [],
+   "order": [
+    "L3-F-X1",
+    "L3-F-Y7",
+    "L3-F-X2",
+    "L3-F-Y9",
+    "L3-F-X3",
+    "L3-F-Y8",
+    "L3-F-X4",
+    "L3-F-X5",
+    "L3-F-Y6",
+    "L3-F-Y10"
+   ],
+   "cols": [
+    "C1",
+    "C10",
+    "C11",
+    "C12",
+    "C13",
+    "C14",
+    "C2",
+    "C3",
+    "C4",
+    "C5",
+    "C6",
+    "C7",
+    "C8",
+    "C9"
+   ],
+   "new_cols": []
+  }
+ },
+ "col_top": {
+  "C1": 3,
+  "C2": 3,
+  "C3": 3,
+  "C4": 3,
+  "C5": 3,
+  "C6": 3,
+  "C7": 3,
+  "C8": 3,
+  "C9": 3,
+  "C10": 3,
+  "C11": 3,
+  "C12": 3,
+  "C13": 3,
+  "C14": 3
+ },
+ "meta": {
+  "levels_import": {
+   "src": "TestSet.dwg",
+   "plans": [
+    {
+     "i": 0,
+     "kind": "structure",
+     "title": "แปลนโครงสร้างชั้น 1",
+     "used": true
+    },
+    {
+     "i": 1,
+     "kind": "roof",
+     "title": "แปลนคานรับหลังคา",
+     "used": true
+    },
+    {
+     "i": 2,
+     "kind": "structure",
+     "title": "แปลนโครงสร้างชั้น 2",
+     "used": true
+    },
+    {
+     "i": 3,
+     "kind": "foundation",
+     "title": "แปลนฐานราก",
+     "used": false
+    },
+    {
+     "i": 4,
+     "kind": "roof",
+     "title": "แปลนโครงหลังคา",
+     "used": false
+    }
+   ]
+  }
+ },
+ "walls_src": null,
+ "underlays": {
+  "1": {
+   "struct": {
+    "x0": -4.486,
+    "y0": -2.571,
+    "w": 413,
+    "h": 532,
+    "ppm": 30,
+    "png": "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"
+   }
+  },
+  "2": {
+   "struct": {
+    "x0": -4.486,
+    "y0": -2.571,
+    "w": 413,
+    "h": 532,
+    "ppm": 30,
+    "png": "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"
+   }
+  },
+  "3": {
+   "struct": {
+    "x0": -4.486,
+    "y0": -2.571,
+    "w": 413,
+    "h": 532,
+    "ppm": 30,
+    "png": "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"
+   }
+  },
+  "roof": {
+   "struct": {
+    "x0": -4.486,
+    "y0": -2.571,
+    "w": 413,
+    "h": 532,
+    "ppm": 30,
+    "png": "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"
+   }
+  }
+ },
+ "swalls": [
+  {
+   "id": "LIFT1",
+   "kind": "core",
+   "cx": 0.923,
+   "cy": 4.25,
+   "Lx": 1.647,
+   "Ly": 2.3,
+   "t": 20,
+   "door": "",
+   "door_w": 0.0,
+   "src": "import"
+  }
+ ]
+}

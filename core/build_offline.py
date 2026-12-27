@@ -12,8 +12,8 @@ LIBS = {"three.min.js": NM + "/three/build/three.min.js", "OrbitControls.js": NM
         "jspdf": NM + "/jspdf/dist/jspdf.umd.min.js", "jszip": NM + "/jszip/dist/jszip.min.js"}
 for k, v in LIBS.items():
     if not os.path.exists(v): sys.exit("missing %s — npm install three@0.128.0 jspdf@2.5.1 jszip@3.10.1 in %s" % (v, os.path.dirname(NM)))
-FILES = ["Engineering_Calculation_Report.pdf", "BOQ_and_QTO_Backup_Sheet.xlsx", "CAD_SketchUp_Files.zip", "Structural_Model_3D.json"]
-LABEL = {"Engineering_Calculation_Report.pdf": "รายงานคำนวณ", "BOQ_and_QTO_Backup_Sheet.xlsx": "BOQ Excel", "CAD_SketchUp_Files.zip": "DXF + SketchUp", "Structural_Model_3D.json": "โมเดล JSON"}
+FILES = ["Engineering_Calculation_Report.pdf", "Wind_Seismic_Calculation_Report.pdf", "BOQ_and_QTO_Backup_Sheet.xlsx", "CAD_SketchUp_Files.zip", "Structural_Model_3D.json"]
+LABEL = {"Engineering_Calculation_Report.pdf": "รายงานคำนวณ", "Wind_Seismic_Calculation_Report.pdf": "รายการคำนวณลม/แผ่นดินไหว", "BOQ_and_QTO_Backup_Sheet.xlsx": "BOQ Excel", "CAD_SketchUp_Files.zip": "DXF + SketchUp", "Structural_Model_3D.json": "โมเดล JSON"}
 def sz(n): return f"{n/1048576:.1f} MB" if n > 1048576 else f"{n/1024:.0f} KB"
 M = json.load(open(OUT + "/Structural_Model_3D.json"))
 s = json.dumps(M, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")

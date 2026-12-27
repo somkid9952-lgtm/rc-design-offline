@@ -34,6 +34,15 @@ xs = [c[0] for c in cols] + [l['f'] for l in lines if l['o'] == 'y'] + [v for l 
 ys = [c[1] for c in cols] + [l['f'] for l in lines if l['o'] == 'x'] + [v for l in lines if l['o'] == 'y' for v in (l['a'], l['b'])]
 MX, MY = cluster(xs), cluster(ys)
 cols = [(MX[x], MY[y]) for x, y in cols]
+# duplicate column symbols (two hits ≤ 0.35 m apart — e.g. a rectangular column read as two squares, or the same column on an overlay):
+#   one column, the one more beam lines run through / end at
+def _nl(c): return sum(1 for l in lines if (abs((MY if l['o'] == 'x' else MX)[l['f']] - (c[1] if l['o'] == 'x' else c[0])) <= 0.12 and
+                                            (MX if l['o'] == 'x' else MY)[l['a']] - 0.15 <= (c[0] if l['o'] == 'x' else c[1]) <= (MX if l['o'] == 'x' else MY)[l['b']] + 0.15))
+_keep = []
+for c in sorted(set(cols), key=lambda c: -_nl(c)):
+    if any(abs(c[0] - k[0]) <= 0.35 and abs(c[1] - k[1]) <= 0.35 for k in _keep): print("duplicate column dropped:", c, "(kept the nearby one on more beam lines)"); continue
+    _keep.append(c)
+cols = [c for c in cols if c in _keep]
 for l in lines:
     if l['o'] == 'x': l['f'] = MY[l['f']]; l['a'] = MX[l['a']]; l['b'] = MX[l['b']]
     else: l['f'] = MX[l['f']]; l['a'] = MY[l['a']]; l['b'] = MY[l['b']]
@@ -395,4 +404,12 @@ _k = {s_['kind'] for s_ in SH}
 proj['scope'] = dict(roof_sheet='roof' in _k, upper_sheet='struct_upper' in _k, foundation_sheet='foundation' in _k, arch_sheet='arch' in _k,
                      roof=('roof' in _k))          # roof framing built only when a roof / อเส plan is in the set ; otherwise asked in the model page
 print("grids", GR, "\nsheets", [(s_['page'], s_['kind']) for s_ in SH], "scope", proj['scope'])
+# drawn column sizes (cols.py → cols_dim.json): rectangles (sides differ by ≥ 5 cm) kept as the column size, rounded to 5 cm ; squares stay automatic
+if _os.path.exists('cols_dim.json'):
+    _r5 = lambda v: int(round(v * 100 / 5.0) * 5)
+    _cd = {}
+    for c in cols:
+        d_ = min(json.load(open('cols_dim.json')), key=lambda q: math.hypot(q[0] + DX - c[0], q[1] + DY - c[1]), default=None)
+        if d_ and math.hypot(d_[0] + DX - c[0], d_[1] + DY - c[1]) <= 0.10 and abs(_r5(d_[2]) - _r5(d_[3])) >= 5: _cd[CN[c]] = [max(20, _r5(d_[2])), max(20, _r5(d_[3]))]
+    if _cd: proj['col_dims'] = _cd; print("rectangular columns from the drawing:", _cd)
 json.dump(proj, open('project.json', 'w'), ensure_ascii=False, indent=1)

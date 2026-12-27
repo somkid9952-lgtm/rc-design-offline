@@ -77,7 +77,7 @@ def projects():
         if not os.path.isdir(d): continue
         m = meta(pid); html = os.path.join(d, "out", "Structural_Model_3D.html")
         st = db_get(pid, "runs/status") or {}
-        out.append(dict(id=pid, name=m.get("name", pid), created=m.get("created"), src=m.get("src", []), has_model=os.path.exists(html), review=needs_review(d),
+        out.append(dict(id=pid, name=m.get("name", pid), example=bool(m.get("example")), created=m.get("created"), src=m.get("src", []), has_model=os.path.exists(html), review=needs_review(d),
                         updated=time.strftime("%d/%m/%Y %H:%M", time.localtime(os.path.getmtime(html))) if os.path.exists(html) else "",
                         job=job_public(pid), status=st))
     return sorted(out, key=lambda p: p.get("created") or "", reverse=True)
@@ -85,6 +85,26 @@ def projects():
 def new_id(name):
     base = re.sub(r"[^A-Za-z0-9_\-]+", "_", name).strip("_")[:30] or "P"
     return "%s_%s" % (time.strftime("%Y%m%d_%H%M%S"), base)
+
+EXAMPLES = os.path.join(ROOT, "examples")                 # computed example projects shipped with the program (build/make_example.sh)
+def examples(): return sorted(n for n in os.listdir(EXAMPLES) if os.path.isfile(os.path.join(EXAMPLES, n, "project.json"))) if os.path.isdir(EXAMPLES) else []
+
+def add_example(name):
+    """copy a shipped example (inputs + computed outputs) into the projects folder → opens at once, no run needed"""
+    src = os.path.join(EXAMPLES, name)
+    if name not in examples(): raise KeyError(name)
+    pid = new_id("example_" + name); d = os.path.join(PROJ, pid); shutil.copytree(src, d)
+    m = meta(pid); m["created"] = time.strftime("%Y-%m-%d %H:%M:%S"); save_meta(pid, m)
+    return pid
+
+def seed_examples():
+    """first launch (no projects yet): add the examples once ; a marker keeps a deleted example from coming back"""
+    mk = os.path.join(DATA, ".examples_added")
+    if os.path.exists(mk) or any(os.path.isdir(os.path.join(PROJ, n)) for n in os.listdir(PROJ)): return
+    for n in examples():
+        try: add_example(n)
+        except Exception: traceback.print_exc()
+    open(mk, "w").write(VERSION)
 
 
 # ---------------------------------------------------------------- tiny page database (JSON files)
@@ -174,7 +194,9 @@ def job_run(pid, mode):
 LIBS = {"https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js": "/lib/three.min.js",
         "https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js": "/lib/OrbitControls.js",
         "https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js": "/lib/jspdf.umd.min.js",
-        "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js": "/lib/jszip.min.js"}
+        "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js": "/lib/jszip.min.js",
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js": "/lib/pdf.min.js",          # PDF preview before saving (pdf.js, Apache-2.0)
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js": "/lib/pdf.worker.min.js"}
 
 def model_page(pid):
     h = open(os.path.join(PROJ, pid, "out", "Structural_Model_3D.html"), encoding="utf-8").read()
@@ -238,6 +260,11 @@ class H(BaseHTTPRequestHandler):
         if p == "/api/info": return self._send(200, dict(version=VERSION, data=DATA, chrome=bool(rcenv.chrome()), dwg=bool(rcenv.tool("dwg2dxf")),
                                                          ocr=bool(rcenv.tool("tesseract")), poppler=bool(rcenv.tool("pdftoppm"))))
         if p == "/api/projects" and method == "GET": return self._send(200, projects())
+        if p == "/api/examples" and method == "GET": return self._send(200, examples())
+        if p == "/api/examples" and method == "POST":
+            n = json.loads(self._body() or b"{}").get("name") or (examples() or [""])[0]
+            try: return self._send(200, {"id": add_example(n)})
+            except KeyError: return self._send(404, {"error": "ไม่มีโครงการตัวอย่างนี้"})
         if p == "/api/projects" and method == "POST":
             fields, files = parse_multipart(self.headers.get("Content-Type", ""), self._body())
             if not files: return self._send(400, {"error": "ยังไม่ได้เลือกไฟล์แบบ"})
@@ -298,6 +325,8 @@ def main():
     srv = ThreadingHTTPServer(("127.0.0.1", port), H)
     url = "http://127.0.0.1:%d/" % srv.server_address[1]
     print("StabiX Gen %s — %s  (ข้อมูล: %s)" % (VERSION, url, DATA), flush=True)
+    try: seed_examples()
+    except Exception: traceback.print_exc()
     th = threading.Thread(target=srv.serve_forever, daemon=True); th.start()
     if "--no-window" in a:
         try: th.join()
