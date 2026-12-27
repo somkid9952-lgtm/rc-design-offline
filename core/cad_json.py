@@ -5,6 +5,7 @@ import ezdxf
 from ezdxf.enums import TextEntityAlignment
 from engine import *
 from pile_catalog import PILE_CAT
+import shearwall as _SWr
 from qto import QTO, SUM, STEEL_W, ROOF_AREA, ROOF_AREA_SLOPE
 ZR_ = GEO["z_roof"]
 
@@ -313,8 +314,25 @@ if SWALL.get("on"):                                   # structural wall schedule
     y_ = oyw + 10600 - 520 * (len(SWALL["legs"]) + 1)
     for w_ in SWALL["walls"]:
         f_ = w_["ftg"]; T(oxw, y_, "FOOTING SWF-%s: %.2f x %.2f x %.2f m, BOTTOM DB%d @%d mm + TOP DB%d @%d mm BOTH WAYS, %s%s %s" % (w_["id"], f_["Bx"], f_["By"], f_["t"], int(f_.get("db") or 16), f_["s"] * 10, int(f_.get("tdb") or 12), float(f_.get("ts") or 20) * 10, ("%d PILES, Pmax %.0f kg/pile" % (f_["npile"], f_["Pmax"])) if f_.get("kind") == "pile" else "qmax %.0f kg/m2" % f_["qmax"], (", LIFT PIT %.2f m" % f_["pit"]) if f_.get("pit") else "", "OK" if f_["ok"] else "NG"), 130, "S-SWALL", TextEntityAlignment.MIDDLE_LEFT); y_ -= 520
+    # rebar plan of every core / multi-leg wall (1:25, shearwall.rebar_plan = the page's swRebarPlan) on the right of the schedule
+    _px = oxw + 41000
+    for w_ in SWALL["walls"]:
+        lg_ = [q_ for q_ in SWALL["legs"] if q_["leg"]["wall"] == w_["id"]]
+        if len(lg_) < 2: continue
+        v_ = lg_[0]["ver"]; be_ = next((q_["be"] for q_ in lg_ if q_["be"]), None)
+        rp_ = _SWr.rebar_plan([q_["leg"] for q_ in lg_], lg_[0]["t"], lg_[0]["curt"], v_["db"], v_["s"], v_["nb"], v_["dbb"], MAT["cover"], be_["L"] if be_ else 0.0)
+        bx0, by0, bx1, by1 = rp_["box"]; K_ = 4000.0; ox_, oy_ = _px - bx0 * K_, oyw + 1500 - by0 * K_
+        P_ = lambda x, y: (ox_ + x * K_, oy_ + y * K_)
+        for r_ in rp_["conc"]: msp.add_lwpolyline([P_(r_[0], r_[1]), P_(r_[2], r_[1]), P_(r_[2], r_[3]), P_(r_[0], r_[3])], close=True, dxfattribs={"layer": "S-CONC"})
+        for a_ in rp_["axes"]: msp.add_line(P_(a_[0], a_[1]), P_(a_[2], a_[3]), dxfattribs={"layer": "S-GRID"})
+        for h_ in rp_["hlines"]: msp.add_line(P_(h_[0], h_[1]), P_(h_[2], h_[3]), dxfattribs={"layer": "S-STIRRUP"})
+        for r_ in rp_["hoops"]: msp.add_lwpolyline([P_(r_[0], r_[1]), P_(r_[2], r_[1]), P_(r_[2], r_[3]), P_(r_[0], r_[3])], close=True, dxfattribs={"layer": "S-STIRRUP"})
+        for (x_, y_, k_) in rp_["bars"]: msp.add_circle(P_(x_, y_), (v_["dbb"] if k_ == "b" else v_["db"]) / 2.0 * K_ / 1000.0, dxfattribs={"layer": "S-REBAR"})
+        T(*P_((bx0 + bx1) / 2, by1 + 0.25), "%s %s REBAR PLAN 1:25 - %d-%s CORNER/END, %s @%d mm %s%s" % ("LIFT CORE" if w_["kind"] == "core" else "WALL", w_["id"], v_["nb"],
+          _bt2(v_["dbb"]), _bt2(v_["db"]), v_["s"] * 10, "EF" if lg_[0]["curt"] == 2 else "CENTRE", (" - ONE SECTION (BOX/C)" if lg_[0].get("box") else "")), 130, "S-SWALL")
+        _px += (bx1 - bx0) * K_ + 3000
     for n_ in ("NOTES: VERTICAL BARS ANCHORED 300 mm + STANDARD HOOK INTO THE FOOTING, LAP 40db AT EVERY FLOOR ; HORIZONTAL BARS HOOKED 90 DEG AROUND THE END BARS",
-               "LIFT CORE: LEGS DESIGNED SEPARATELY ; DOOR LINTEL (COUPLING BEAM), PIT SLAB AND MACHINE ROOM SLAB BY SEPARATE DESIGN TO THE LIFT MAKER'S DATA",
+               ("LIFT CORE: DESIGNED AS ONE SECTION (BOX / C, FLANGE ACTION) ; DOOR LINTEL" if SWALL.get("box") else "LIFT CORE: LEGS DESIGNED SEPARATELY ; DOOR LINTEL") + " (COUPLING BEAM), PIT SLAB AND MACHINE ROOM SLAB BY SEPARATE DESIGN TO THE LIFT MAKER'S DATA",
                "BEAMS REST ON THE COLUMNS AS DESIGNED ; WALLS TIED TO EVERY FLOOR SLAB / BEAM WITH DOWELS DB12 @200 mm"):
         T(oxw, y_, n_, 120, "S-TEXT", TextEntityAlignment.MIDDLE_LEFT); y_ -= 450
 if WALLW.get("on"):                                   # tie columns (เสาเอ็น) of the masonry walls on the ground beam plan ; lintel rows as a note per wall

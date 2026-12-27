@@ -7719,9 +7719,71 @@ function dtSwCur() { const w = swallsUser().find(q => q.id === DT.id) || {}, R =
 function dtSwForm() { const w = swallsUser().find(q => q.id === DT.id), F = document.getElementById('dtForm'); if (!w) { dtClose(); return; }
   document.getElementById('dtTt').textContent = `${w.kind === 'core' ? 'แกนลิฟต์' : 'ผนังรับแรงเฉือน'} ${w.id} — ปรับความหนา/เหล็กเสริม พร้อมแปลน รูปตัด ดีเทล`;
   swRbOpen(w.id, F); F.insertAdjacentHTML('beforeend', swCoreHTML(w.id)); F.insertAdjacentHTML('beforeend', `<p class="note" style="margin:4px 0 0"><button type="button" class="sm" id="swToF">📐 ฐานราก${w.kind === 'core' ? 'ลิฟต์' : 'ผนัง'}: แปลน รูปตัด ดีเทล</button></p>`); F.querySelector('#swToF').onclick = () => dtOpen('swf', w.id); F.hidden = false; F.oninput = F.onchange = () => dtRedraw(); dtRedraw(); }
+// rebar plan of a core / wall record (twin of shearwall.bars_of per leg): concrete outline, wall axes, vertical bars of both curtains,
+// boundary bars at every leg end with their hoops (a confined boundary element over be.L when one is required), dimensions
+function swRebarPlan(w, o) { o = o || {}; const t = +(o.t || w.t || 20), tm = t / 100; let legs = []; try { legs = swLegsJ(Object.assign({}, w, {t})); } catch (e) {}
+  if (!legs.length) return '';
+  const curt = +o.curt || 1, dbv = +o.dbv || 12, sv = +o.sv || 30, nb = +o.nb || 2, dbb = +o.dbb || 16, cov = +(PR.cover || 4), be = o.be || null;
+  const xs = legs.flatMap(g => [g.x1, g.x2]), ys = legs.flatMap(g => [g.y1, g.y2]), x0 = Math.min(...xs) - tm / 2, x1 = Math.max(...xs) + tm / 2, y0 = Math.min(...ys) - tm / 2, y1 = Math.max(...ys) + tm / 2;
+  const V = dtView(o.W || 560, o.H || 520, [x0 - 0.45, y0 - 0.45, x1 + 0.45, y1 + 0.40], 8);
+  const AX = 'stroke="#d32f2f" stroke-width="0.8" stroke-dasharray="14 3 2 3"', HO = 'fill="none" stroke="#1e40ff" stroke-width="1"', CON = 'fill="#fafafa" stroke="#263238" stroke-width="1"';
+  const rB = Math.max(2.6, dbb / 2000 * V.k), rV = Math.max(2.0, dbv / 2000 * V.k), cb = (cov + dbb / 20) / 100, cvb = (cov + dbv / 20) / 100;
+  const R_ = (g, e0, e1) => g.orient === 'x' ? [Math.min(g.x1, g.x2) - e0, g.y1 - tm / 2, Math.max(g.x1, g.x2) + e1, g.y1 + tm / 2] : [g.x1 - tm / 2, Math.min(g.y1, g.y2) - e0, g.x1 + tm / 2, Math.max(g.y1, g.y2) + e1];
+  const onLeg = (x, y, me) => legs.some(q => q !== me && (() => { const r = R_(q, 0, 0); return x >= r[0] - 0.01 && x <= r[2] + 0.01 && y >= r[1] - 0.01 && y <= r[3] + 0.01; })());
+  for (const g of legs) { const r = R_(g, 0, 0); V.rect(r[0], r[1], r[2], r[3], CON); }
+  for (const g of legs) {          // joints: a leg that ends on another one is painted over the shared edge, so the concrete reads as one outline
+    const lo = g.orient === 'x' ? [Math.min(g.x1, g.x2), g.y1] : [g.x1, Math.min(g.y1, g.y2)], hi = g.orient === 'x' ? [Math.max(g.x1, g.x2), g.y1] : [g.x1, Math.max(g.y1, g.y2)], e = 1.5 / V.k;
+    const e0 = onLeg(g.orient === 'x' ? lo[0] - 0.02 : lo[0], g.orient === 'x' ? lo[1] : lo[1] - 0.02, g) ? e : 0, e1 = onLeg(g.orient === 'x' ? hi[0] + 0.02 : hi[0], g.orient === 'x' ? hi[1] : hi[1] + 0.02, g) ? e : 0;
+    if (e0 || e1) { const r = R_(g, e0, e1), i = 0.9 / V.k; V.rect(r[0] + (g.orient === 'y' ? i : 0), r[1] + (g.orient === 'x' ? i : 0), r[2] - (g.orient === 'y' ? i : 0), r[3] - (g.orient === 'x' ? i : 0), 'fill="#fafafa" stroke="none"'); } }
+  const seen = new Set();          // wall axes (each leg's centre line, once per line)
+  for (const g of legs) { const k = g.orient + ':' + (g.orient === 'x' ? g.y1 : g.x1).toFixed(3); if (seen.has(k)) continue; seen.add(k);
+    if (g.orient === 'x') V.line(x0 - 0.35, g.y1, x1 + 0.35, g.y1, AX); else V.line(g.x1, y0 - 0.35, g.x1, y1 + 0.35, AX); }
+  // corner / T squares: where a leg ends on another one, the square both walls share (its thickness band × the other's)
+  const SQ = [];
+  for (const g of legs) for (const [ex, ey, sg] of (g.orient === 'x' ? [[Math.min(g.x1, g.x2), g.y1, -1], [Math.max(g.x1, g.x2), g.y1, 1]] : [[g.x1, Math.min(g.y1, g.y2), -1], [g.x1, Math.max(g.y1, g.y2), 1]])) {
+    const q = legs.find(q_ => q_ !== g && q_.orient !== g.orient && (() => { const r = R_(q_, 0, 0), px = g.orient === 'x' ? ex + sg * 0.02 : ex, py = g.orient === 'x' ? ey : ey + sg * 0.02; return px >= r[0] - 0.01 && px <= r[2] + 0.01 && py >= r[1] - 0.01 && py <= r[3] + 0.01; })());
+    if (!q) continue; const cx = g.orient === 'x' ? q.x1 : g.x1, cy = g.orient === 'x' ? g.y1 : q.y1;
+    if (!SQ.some(z => Math.abs(z.cx - cx) < 0.02 && Math.abs(z.cy - cy) < 0.02)) SQ.push({cx, cy}); }
+  const along = g => g.orient === 'x' ? [Math.min(g.x1, g.x2), Math.max(g.x1, g.x2), g.y1] : [Math.min(g.y1, g.y2), Math.max(g.y1, g.y2), g.x1];
+  const sqOn = g => { const [a, b, f] = along(g); return SQ.filter(z => Math.abs((g.orient === 'x' ? z.cy : z.cx) - f) < 0.02 && (g.orient === 'x' ? z.cx : z.cy) >= a - tm && (g.orient === 'x' ? z.cx : z.cy) <= b + tm).map(z => g.orient === 'x' ? z.cx : z.cy); };
+  const PT = (g, u, off) => g.orient === 'x' ? [u, g.y1 + off] : [g.x1 + off, u];
+  const fV = curt === 2 ? [-(tm / 2 - cvb), tm / 2 - cvb] : [0], fB = [-(tm / 2 - cb), tm / 2 - cb], rows = Math.max(1, Math.floor(nb / 2)), hc = cov / 100 - 0.008;
+  let nB = 0, nV = 0;
+  // horizontal bars: continuous lines along the faces (both curtains, or the centre line), through the corners
+  for (const g of legs) { const [a, b] = along(g), sq = sqOn(g), lo = sq.some(u => Math.abs(u - a) < tm) ? a - tm / 2 + hc + 0.004 : a + hc, hi = sq.some(u => Math.abs(u - b) < tm) ? b + tm / 2 - hc - 0.004 : b - hc;
+    const sa = sq.some(u => Math.abs(u - a) < tm), sb = sq.some(u => Math.abs(u - b) < tm);
+    for (const f of (curt === 2 ? [-(tm / 2 - hc), tm / 2 - hc] : [0])) { const p = PT(g, sa ? a - (g.orient === 'x' ? 0 : 0) : lo, f), q = PT(g, sb ? b : hi, f); V.line(p[0], p[1], q[0], q[1], 'stroke="#1e40ff" stroke-width="0.9"'); } }
+  // corner squares: a bar in each corner of the square (4) + the rest of the two meeting ends' boundary bars in rows into both walls ; a square hoop + the
+  //   confined length (be.L) along each wall when a special boundary element is required
+  for (const z of SQ) { const h = tm / 2 - cb; for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { V.dot(z.cx + dx * h, z.cy + dy * h, rB, 'fill="#5d1010"'); nB++; }
+    V.rect(z.cx - tm / 2 + hc, z.cy - tm / 2 + hc, z.cx + tm / 2 - hc, z.cy + tm / 2 - hc, HO); }
+  for (const g of legs) { const [a, b] = along(g), sq = sqOn(g), lw = (b - a) * 100;
+    const sa = sq.find(u => Math.abs(u - a) < tm), sb = sq.find(u => Math.abs(u - b) < tm);
+    // start / end of the leg's own bar run (cm from a) : past the corner square, or past the free end's boundary rows
+    const e0 = cov + 1.6 + dbb / 20, endsA = [], endsB = [];
+    let ua = sa != null ? ((sa - a) * 100 + tm * 50) : e0, ub = sb != null ? ((sb - a) * 100 - tm * 50) : lw - e0;
+    const extra = sa != null || sb != null ? Math.max(0, rows - 1) : 0;          // more boundary bars than the 4 corner ones: rows at 10 cm into the wall
+    if (sa == null) for (let k = 0; k < rows; k++) endsA.push(e0 + 10 * k); else for (let k = 1; k <= extra; k++) endsA.push(ua + 10 * k - 5);
+    if (sb == null) for (let k = 0; k < rows; k++) endsB.push(lw - e0 - 10 * k); else for (let k = 1; k <= extra; k++) endsB.push(ub - 10 * k + 5);
+    for (const u of endsA.concat(endsB)) for (const f of fB) { const [x, y] = PT(g, a + u / 100, f); V.dot(x, y, rB, 'fill="#5d1010"'); nB++; }
+    const s0 = endsA.length ? Math.max(...endsA) : ua, s1 = endsB.length ? Math.min(...endsB) : ub, n = Math.max(0, Math.ceil((s1 - s0) / sv - 1e-6) - 1), st = (s1 - s0) / (n + 1);
+    for (let k = 1; k <= n; k++) for (const f of fV) { const [x, y] = PT(g, a + (s0 + st * k) / 100, f); V.dot(x, y, rV, 'fill="#1e40ff"'); nV++; }
+    // hoops: free end → closed hoop around its rows ; corner → the confined length (be.L) or the extra rows, from the square into the wall
+    const Lb = be && be.L ? +be.L : 0;
+    if (sa == null) { const L = Math.max(Lb, Math.max(...endsA) + dbb / 20 + 2.5); const p = PT(g, a + (cov - 0.8) / 100, -(tm / 2 - hc)), q = PT(g, a + L / 100, tm / 2 - hc); V.rect(p[0], p[1], q[0], q[1], HO); }
+    else if (Lb > tm * 100 || extra) { const L = Math.max(Lb, extra ? Math.max(...endsA) - ua + 5 : 0); const p = PT(g, a + (ua - tm * 100 + cov - 0.8) / 100, -(tm / 2 - hc)), q = PT(g, a + (ua + L) / 100, tm / 2 - hc); V.rect(p[0], p[1], q[0], q[1], HO); }
+    if (sb == null) { const L = Math.max(Lb, lw - Math.min(...endsB) + dbb / 20 + 2.5); const p = PT(g, b - L / 100, -(tm / 2 - hc)), q = PT(g, b - (cov - 0.8) / 100, tm / 2 - hc); V.rect(p[0], p[1], q[0], q[1], HO); }
+    else if (Lb > tm * 100 || extra) { const L = Math.max(Lb, extra ? ub - Math.min(...endsB) + 5 : 0); const p = PT(g, a + (ub - L) / 100, -(tm / 2 - hc)), q = PT(g, a + (ub + tm * 100 - cov + 0.8) / 100, tm / 2 - hc); V.rect(p[0], p[1], q[0], q[1], HO); }
+    V.text((g.x1 + g.x2) / 2, (g.y1 + g.y2) / 2, g.id.replace(w.id + '-', ''), 'fill="#263238" font-size="9" text-anchor="middle"', g.orient === 'y' ? (g.x1 > (x0 + x1) / 2 ? 16 : -16) : 0, g.orient === 'x' ? (g.y1 > (y0 + y1) / 2 ? -9 : 17) : 3); }
+  V.dim(x0, y0, x1, y0, `${dtF(x1 - x0)} ม.`, 26); V.dim(x1, y0, x1, y1, `${dtF(y1 - y0)} ม.`, 26);
+  if (o.sump) { const S = o.sump; V.rect(S.cx - S.L / 2, S.cy - S.B / 2, S.cx + S.L / 2, S.cy + S.B / 2, 'fill="#e1f5fe" stroke="#0277bd" stroke-dasharray="5 3"'); V.text(S.cx, S.cy, 'บ่อพักน้ำ', 'fill="#01579b" font-size="9" text-anchor="middle"', 0, 3); }
+  const lg = `<p class="note" style="margin:2px 0 0"><span style="color:#5d1010">●</span> เหล็กขอบ ${nb}-${dtBt(dbb)} ต่อปลายทุกผืน (${nB} เส้น) · <span style="color:#1e40ff">●</span> เหล็กตั้ง ${dtBt(dbv)} @${f0(sv)} ซม. ${curt} แผง (${nV} เส้น) · <span style="color:#1e40ff">▭</span> ปลอกรัดขอบผนัง${be && be.L ? ` ยาว ${f0(be.L)} ซม. (${esc(be.hoop || '')})` : ''} · <span style="color:#d32f2f">— · —</span> แนวศูนย์กลางผนัง</p>`;
+  return V.svg() + lg; }
 // core / walls of one record designed as one section (par.core_box, engine shearwall.core_design): its P-M per direction and the leg-by-leg comparison
 function swCoreHTML(id) { const R = M.swall_res || {}, C = (R.cores || {})[id];
-  if (!C) return R.box ? '' : `<p class="note" style="margin:4px 0 0">ออกแบบแบบแยกผืน — เปลี่ยนเป็น "ทำงานเป็นหน้าตัดเดียว (กล่อง/ตัว C)" ได้ใน ตั้งค่าการออกแบบ › มาตรฐาน</p>`;
+  const want = (typeof ST !== 'undefined' && ST.par && ST.par.core_box !== undefined) ? !!ST.par.core_box : !!R.box;      // the setting on the page (may not be Run yet)
+  if (want !== !!R.box) return `<p class="note" style="margin:4px 0 0;color:#e65100">⚠ เลือก "${want ? 'ทำงานเป็นหน้าตัดเดียว (กล่อง/ตัว C)' : 'แยกผืน'}" แล้ว แต่ผลในหน้าต่างนี้ยังเป็นของ Run ล่าสุด (${R.box ? 'หน้าตัดเดียว' : 'แยกผืน'}) — กด ⚡ Run เพื่อออกแบบใหม่</p>`;
+  if (!C) return R.box ? `<p class="note" style="margin:4px 0 0">หน้าตัดเดียว: ${esc(id)} ไม่มีผนังสองทิศต่อกัน — ออกแบบรายผืน</p>` : `<p class="note" style="margin:4px 0 0">ออกแบบแบบแยกผืน — เปลี่ยนเป็น "ทำงานเป็นหน้าตัดเดียว (กล่อง/ตัว C)" ได้ใน ตั้งค่าการออกแบบ › มาตรฐาน แล้วกด ⚡ Run</p>`;
   const rows = ['x', 'y'].map(d => { const rs = (C.res || []).filter(r => r.d === d), g = rs.reduce((a, r) => (!a || r.Mu / Math.max(r.phiMn, 1e-6) > a.Mu / Math.max(a.phiMn, 1e-6)) ? r : a, null), D = (C.dirs || {})[d] || {};
     return g ? `<tr><td>แรงแนว ${d.toUpperCase()}</td><td>${f0(D.ME || D.MW || 0)}</td><td>${esc(g.nm)}: ${f0(g.Mu)}</td><td>${f0(g.phiMn)}</td><td class="${g.ok ? 'ok' : 'ng'}">${(g.Mu / Math.max(g.phiMn, 1e-6)).toFixed(2)}</td></tr>` : ''; }).join('');
   return `<div style="margin-top:6px"><b style="font-size:12px">หน้าตัดทั้งแกน (กล่อง/ตัว C) — ผนังตั้งฉากทำหน้าที่ปีก</b>
@@ -7749,7 +7811,20 @@ function dtSwDraw(c) { const w = c.w, G = dtSwGeo(c), tm = G.tm, F0 = c.F0, core
     if (w.door && +w.door_w > 0) V.text(cx, cy, `ประตู ${w.door} กว้าง ${dtF(w.door_w)}`, 'fill="#2e7d32" text-anchor="middle" font-size="10"', 0, -6); else V.text(cx, cy, 'ไม่มีช่องประตู (กล่องปิด)', 'fill="#8d6e63" text-anchor="middle" font-size="9.5"', 0, -6); }
   else if (G.legs[0]) { const g = G.legs[0]; V.dim(g.x1, g.y1, g.x2, g.y2, `ยาว ${dtF(g.lw)} ม.`, 18); }
   if (F0.X) V.text(F0.X[0], F0.Y[0], `ฐานราก ${dtF(F0.Bx)}×${dtF(F0.By)}×${dtF(F0.t)}${F0.kind === 'pile' ? ` · เข็ม ${F0.npile || (F0.piles || []).length} ต้น` : ''}`, 'fill="#546e7a" font-size="9.5"', 2, 12);
+  const CB = ((M.swall_res || {}).cores || {})[w.id];          // designed as one section: the whole outline + its centroid
+  if (CB) { for (const g of G.legs) { if (g.orient === 'x') V.rect(g.x1, g.y1 - tm / 2, g.x2, g.y1 + tm / 2, 'fill="#ffcc80" fill-opacity="0.55" stroke="#e65100" stroke-width="1.2"'); else V.rect(g.x1 - tm / 2, g.y1, g.x1 + tm / 2, g.y2, 'fill="#ffcc80" fill-opacity="0.55" stroke="#e65100" stroke-width="1.2"'); }
+    const xc = +CB.xc, yc = +CB.yc, d = 0.12; V.line(xc - d, yc, xc + d, yc, 'stroke="#e65100" stroke-width="1.2"'); V.line(xc, yc - d, xc, yc + d, 'stroke="#e65100" stroke-width="1.2"');
+    V.text(xc, yc, 'ศูนย์ถ่วงหน้าตัด', 'fill="#e65100" font-size="9" text-anchor="middle"', 0, 24); V.text(bb[0], bb[3], `หน้าตัดเดียว (${w.door && +w.door_w > 0 ? 'ตัว C' : 'กล่อง'}) — ผนังทุกด้านรับโมเมนต์ร่วมกัน`, 'fill="#e65100" font-size="10" font-weight="bold"', 4, 12); }
   const plan = V.svg();
+  let pmc = '';
+  if (CB && (CB.curve || []).length) {          // P-M of the whole section, governing direction / sense, with the design cases
+    const cv = CB.curve.map(p => [+p[0], +p[1]]), rs = (CB.res || []).filter(r => r.d === (CB.gov || {}).d), Ps = cv.map(p => p[0]).concat(rs.map(r => +r.Pu)), Ms = cv.map(p => Math.abs(p[1])).concat(rs.map(r => +r.Mu));
+    const P0 = Math.min(0, ...Ps), P1 = Math.max(...Ps), M1 = Math.max(1, ...Ms), W = 560, H = 250, X = m => 46 + m / M1 * (W - 70), Y = p => H - 28 - (p - P0) / Math.max(P1 - P0, 1) * (H - 46);
+    pmc = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px"><line x1="46" y1="${Y(0)}" x2="${W - 10}" y2="${Y(0)}" stroke="#999"/><line x1="46" y1="10" x2="46" y2="${H - 22}" stroke="#999"/>
+      <polyline points="${cv.map(p => `${X(Math.max(0, p[1])).toFixed(1)},${Y(p[0]).toFixed(1)}`).join(' ')}" fill="none" stroke="#2e7d32" stroke-width="1.8"/>
+      ${rs.map(r => `<circle cx="${X(+r.Mu).toFixed(1)}" cy="${Y(+r.Pu).toFixed(1)}" r="4" fill="${r.nm === CB.gov.nm ? '#c62828' : '#1565c0'}"><title>${esc(r.nm)}: Pu ${f0(r.Pu)} · Mu ${f0(r.Mu)} · φMn ${f0(r.phiMn)}</title></circle>`).join('')}
+      <text x="50" y="20" font-size="11" fill="#37474f">φPn (กก.) สูงสุด ${f0(P1)}</text><text x="${W - 12}" y="${H - 8}" font-size="11" text-anchor="end" fill="#37474f">φMn (กก.-ม.) ${f0(M1)}</text>
+      <text x="${W - 12}" y="22" font-size="11" text-anchor="end" fill="#e65100">แรงแนว ${String((CB.gov || {}).d || 'x').toUpperCase()} · อัตราส่วน ${(+CB.ratio).toFixed(2)} (แยกผืน ${(+CB.sep.ratio).toFixed(2)})</text></svg>`; }
   // section : through the core across X (W and E walls) or across a single wall
   const levz = (M.storeys && M.storeys.levz) || {}, zt = swTopZ(w), zf = (F0.ztop != null ? +F0.ztop : (M.metadata.levels.footing_base + (+F0.t || 0.6))), ft = +F0.t || c.ft;
   const sx = core ? [+w.cx - +w.Lx / 2 - tm / 2, +w.cx + +w.Lx / 2 + tm / 2] : [0, 0], half = core ? (sx[1] - sx[0]) / 2 + tm / 2 : tm / 2, mid = (sx[0] + sx[1]) / 2;
@@ -7788,6 +7863,8 @@ function dtSwDraw(c) { const w = c.w, G = dtSwGeo(c), tm = G.tm, F0 = c.F0, core
   V.dim(Ld - 0.0, 0, Ld - 0.0, t, `${f0(c.t)} ซม.`, 10); V.dim(0, t, cv, t, `${f0(cv * 100)}`, -10);
   const det = V.svg();
   return `<figure><figcaption>แปลน${core ? 'แกนลิฟต์' : 'ผนัง'} ${esc(w.id)} + ฐานราก</figcaption>${plan}</figure><figure><figcaption>รูปตัด${core ? 'ผ่านแกน (แนว X)' : 'ขวางผนัง'}</figcaption>${sec}<ol class="dtlg">${lg.map(t => `<li>${esc(t)}</li>`).join('')}</ol></figure>
+    ${G.legs.length > 1 ? `<figure class="full"><figcaption>แปลนเหล็กเสริม${core ? 'แกนลิฟต์' : 'ผนัง'} ${esc(w.id)}${CB ? ' — หน้าตัดเดียว (เหล็กตั้งชุดเดียวทุกผืน)' : ''}</figcaption>${swRebarPlan(w, {t:c.t, curt:c.curt, dbv:c.dbv, sv:c.sv, nb:c.nb, dbb:c.dbb, be:c.be})}</figure>` : ''}
+    ${pmc ? `<figure class="full"><figcaption>แผนภูมิ P-M ของหน้าตัดทั้งแกน (เส้นเขียว = กำลังออกแบบ, จุด = กรณีน้ำหนัก, แดง = วิกฤต)</figcaption>${pmc}</figure>` : ''}
     <figure class="full"><figcaption>ดีเทลปลายผนัง (แปลน) — เหล็กขอบ เหล็กตั้ง เหล็กนอน</figcaption>${det}</figure>`; }
 // ---- lift / wall footing window (dtOpen('swf', id)): bars and size of the mat / pile cap under a core or wall (w.ftg_rb, checked by the engine, not changed),
 //      with plan (piles, bars, section line), section A-A (bottom mesh with hooks, wall dowels, piles, lean concrete) and a detail of the edge (cover, hook, pile head)
@@ -7935,7 +8012,8 @@ function dtSwfDraw(c) { const w = c.w, core = w.kind === 'core', tm = c.tm, bt =
   const det = V.svg();
   const As_txt = `As ใช้ ${c.As.toFixed(2)} ตร.ซม./ม.${c.F0.As ? ` · ต้องการ ${(+c.F0.As).toFixed(2)} (Run ล่าสุด)` : ''}${c.chg ? ' · ค่าที่ป้อนยังไม่ได้ตรวจ — กด บันทึก แล้ว ⚡ Run' : ''}`;
   return `<figure><figcaption>แปลนฐานราก${core ? 'ลิฟต์' : 'ผนัง'} ${esc(w.id)}${c.pile ? ` · เข็ม ${c.piles.length} ต้น` : ''}</figcaption>${plan}</figure><figure><figcaption>รูปตัด A-A</figcaption>${sec}</figure>
-    <figure class="full"><figcaption>ดีเทลขอบฐานราก — ระยะหุ้ม งอฉาก เหล็กบน-ล่าง${c.pile ? ' หัวเสาเข็ม' : ''} · ${esc(As_txt)}</figcaption>${det}<p class="note" style="margin:2px 6px">ข้อแนะนำ: เทคิกเกอร์สูง 10 ซม. พร้อมฐาน${core ? ' ใส่แผ่นกันน้ำ (water stop) ที่รอยต่อผนังบ่อลิฟต์' : ''} · เหล็กเดือยผนังงอฉากคล้องเหล็กล่าง ต่อทาบเหล็กผนังเหนือคิกเกอร์ ≥ 40db · ถ้ามีบ่อพักน้ำ (sump) ในพื้นบ่อ เสริมเหล็กรอบช่องเท่ากับเหล็กที่ถูกตัด</p></figure>`; }
+    <figure class="full"><figcaption>ดีเทลขอบฐานราก — ระยะหุ้ม งอฉาก เหล็กบน-ล่าง${c.pile ? ' หัวเสาเข็ม' : ''} · ${esc(As_txt)}</figcaption>${det}<p class="note" style="margin:2px 6px">ข้อแนะนำ: เทคิกเกอร์สูง 10 ซม. พร้อมฐาน${core ? ' ใส่แผ่นกันน้ำ (water stop) ที่รอยต่อผนังบ่อลิฟต์' : ''} · เหล็กเดือยผนังงอฉากคล้องเหล็กล่าง ต่อทาบเหล็กผนังเหนือคิกเกอร์ ≥ 40db · ถ้ามีบ่อพักน้ำ (sump) ในพื้นบ่อ เสริมเหล็กรอบช่องเท่ากับเหล็กที่ถูกตัด</p></figure>${core ? (() => { const L0 = ((M.swall_res || {}).legs || []).filter(l => l.wall === w.id), rb = Object.assign({}, (L0[0] || {}).rb || {}, w.rb || {}), be = (L0.find(l => l.be) || {}).be || null;
+    return `<figure class="full"><figcaption>แปลนผนังบ่อลิฟต์ ${esc(w.id)} (ใต้พื้นชั้นล่าง ลงถึงพื้นบ่อ) — เหล็กตั้งต่อเนื่องจากผนังแกนลิฟต์</figcaption>${swRebarPlan(w, {t:+w.t || 20, curt:+rb.curt || 1, dbv:+rb.dbv || 12, sv:+rb.sv || 30, nb:+rb.nb || 2, dbb:+rb.dbb || 16, be, sump:c.sump, H:460})}</figure>`; })() : ''}`; }
 // ---- stair reinforcement window (dtOpen('st', id)): waist t, bottom main bars, top bars at the supports, distribution bars (per 1 m width) — saved on the stair record
 //      (t, db, s, tdb, ts, ds ; checked by the engine, not changed) ; plan + section A-A along flight 1 (waist, steps, bars, supports) + detail (knee at the landing, or the bottom support)
 function dtStRec() { return sdRecOf(DT.id) || {}; }

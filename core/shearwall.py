@@ -423,8 +423,76 @@ def core_design(legds, mat, combos, rb=None):
                 ver=dict(db=best["db"], s=best["s"], nb=best["nb"], dbb=best["dbb"], As=best["As"]), bars=best["bb"],
                 res=[dict(nm=c["nm"], d=c["d"], Pu=c["Pu"], Mu=c["Mu"], phiMn=m, ok=bool(c["Pu"] <= Pm and m >= c["Mu"] - 1e-6)) for c, m, Pm in best["res"]],
                 gov=dict(nm=gov[0]["nm"], d=gov[0]["d"], Pu=gov[0]["Pu"], Mu=gov[0]["Mu"], phiMn=gov[1], sense=sgv), ratio=ratio, ok=bool(ok), user=_uv,
-                curve=[(p[1], p[2]) for p in cv[sgv]], bix=best["bix"], sig=sig, sig_lim=0.2 * fc,
+                curve=[(p[1], p[2]) for p in sorted(cv[sgv], key=lambda q: q[0])], bix=best["bix"], sig=sig, sig_lim=0.2 * fc,      # curve in order of the neutral-axis depth (a clean line to draw)
                 sep=dict(As=sep_As, ratio=sep_ratio))
+
+
+def rebar_plan(legs, t, curt, dbv, sv, nb, dbb, cover=4.0, beL=0.0):
+    """plan of the bars of a core / wall record (twin of the page's swRebarPlan) in plan m :
+    conc [x0, y0, x1, y1] per leg ; axes [(x0, y0, x1, y1)] ; squares (corner / T: the shared t × t square) with 4 boundary bars and a square hoop ;
+    bars [(x, y, 'b' boundary | 'v' web)] ; hoops [x0, y0, x1, y1] (free ends: closed around the end rows ; corners: over be.L from the square) ;
+    hlines [(x0, y0, x1, y1)] horizontal bars along the faces (2 curtains) or the centre line"""
+    tm = t / 100.0; cb = (cover + dbb / 20.0) / 100.0; cvb = (cover + dbv / 20.0) / 100.0; hc = cover / 100.0 - 0.008
+    def R(g, e0=0.0, e1=0.0):
+        return ([min(g["x1"], g["x2"]) - e0, g["y1"] - tm / 2, max(g["x1"], g["x2"]) + e1, g["y1"] + tm / 2] if g["orient"] == "x"
+                else [g["x1"] - tm / 2, min(g["y1"], g["y2"]) - e0, g["x1"] + tm / 2, max(g["y1"], g["y2"]) + e1])
+    inR = lambda r, x, y: r[0] - 0.01 <= x <= r[2] + 0.01 and r[1] - 0.01 <= y <= r[3] + 0.01
+    out = dict(conc=[R(g) for g in legs], axes=[], squares=[], bars=[], hoops=[], hlines=[])
+    xs = [v for g in legs for v in (g["x1"], g["x2"])]; ys = [v for g in legs for v in (g["y1"], g["y2"])]
+    x0, x1, y0, y1 = min(xs) - tm / 2, max(xs) + tm / 2, min(ys) - tm / 2, max(ys) + tm / 2; seen = set()
+    for g in legs:
+        k = (g["orient"], round(g["y1"] if g["orient"] == "x" else g["x1"], 3))
+        if k in seen: continue
+        seen.add(k); out["axes"].append((x0 - 0.35, g["y1"], x1 + 0.35, g["y1"]) if g["orient"] == "x" else (g["x1"], y0 - 0.35, g["x1"], y1 + 0.35))
+    SQ = []
+    for g in legs:
+        ends = ([(min(g["x1"], g["x2"]), g["y1"], -1), (max(g["x1"], g["x2"]), g["y1"], 1)] if g["orient"] == "x" else [(g["x1"], min(g["y1"], g["y2"]), -1), (g["x1"], max(g["y1"], g["y2"]), 1)])
+        for ex, ey, sg in ends:
+            px, py = (ex + sg * 0.02, ey) if g["orient"] == "x" else (ex, ey + sg * 0.02)
+            q = next((q for q in legs if q is not g and q["orient"] != g["orient"] and inR(R(q), px, py)), None)
+            if not q: continue
+            cx, cy = (q["x1"], g["y1"]) if g["orient"] == "x" else (g["x1"], q["y1"])
+            if not any(abs(z[0] - cx) < 0.02 and abs(z[1] - cy) < 0.02 for z in SQ): SQ.append((cx, cy))
+    along = lambda g: (min(g["x1"], g["x2"]), max(g["x1"], g["x2"]), g["y1"]) if g["orient"] == "x" else (min(g["y1"], g["y2"]), max(g["y1"], g["y2"]), g["x1"])
+    def sqOn(g):
+        a, b, f = along(g)
+        return [(z[0] if g["orient"] == "x" else z[1]) for z in SQ if abs((z[1] if g["orient"] == "x" else z[0]) - f) < 0.02 and a - tm <= (z[0] if g["orient"] == "x" else z[1]) <= b + tm]
+    PT = lambda g, u, off: (u, g["y1"] + off) if g["orient"] == "x" else (g["x1"] + off, u)
+    fV = [-(tm / 2 - cvb), tm / 2 - cvb] if curt == 2 else [0.0]; fB = [-(tm / 2 - cb), tm / 2 - cb]; rows = max(1, nb // 2)
+    for g in legs:
+        a, b, _f = along(g); sq = sqOn(g); sa_ = any(abs(u - a) < tm for u in sq); sb_ = any(abs(u - b) < tm for u in sq)
+        lo, hi = (a if sa_ else a + hc), (b if sb_ else b - hc)
+        for f in ([-(tm / 2 - hc), tm / 2 - hc] if curt == 2 else [0.0]):
+            p, q = PT(g, lo, f), PT(g, hi, f); out["hlines"].append((p[0], p[1], q[0], q[1]))
+    for (cx, cy) in SQ:
+        h = tm / 2 - cb; out["squares"].append((cx, cy))
+        for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)): out["bars"].append((cx + dx * h, cy + dy * h, "b"))
+        out["hoops"].append([cx - tm / 2 + hc, cy - tm / 2 + hc, cx + tm / 2 - hc, cy + tm / 2 - hc])
+    for g in legs:
+        a, b, _f = along(g); sq = sqOn(g); lw = (b - a) * 100.0
+        sa = next((u for u in sq if abs(u - a) < tm), None); sb = next((u for u in sq if abs(u - b) < tm), None)
+        e0 = cover + 1.6 + dbb / 20.0; endsA, endsB = [], []
+        ua = ((sa - a) * 100.0 + tm * 50.0) if sa is not None else e0; ub = ((sb - a) * 100.0 - tm * 50.0) if sb is not None else lw - e0
+        extra = max(0, rows - 1) if (sa is not None or sb is not None) else 0
+        if sa is None: endsA = [e0 + 10.0 * k for k in range(rows)]
+        else: endsA = [ua + 10.0 * k - 5.0 for k in range(1, extra + 1)]
+        if sb is None: endsB = [lw - e0 - 10.0 * k for k in range(rows)]
+        else: endsB = [ub - 10.0 * k + 5.0 for k in range(1, extra + 1)]
+        for u in endsA + endsB:
+            for f in fB: x, y = PT(g, a + u / 100.0, f); out["bars"].append((x, y, "b"))
+        s0 = max(endsA) if endsA else ua; s1 = min(endsB) if endsB else ub
+        n = max(0, int(math.ceil((s1 - s0) / sv - 1e-6)) - 1); st = (s1 - s0) / (n + 1)
+        for k in range(1, n + 1):
+            for f in fV: x, y = PT(g, a + (s0 + st * k) / 100.0, f); out["bars"].append((x, y, "v"))
+        Lb = float(beL or 0.0)
+        def hoop(u0, u1):
+            p, q = PT(g, a + u0 / 100.0, -(tm / 2 - hc)), PT(g, a + u1 / 100.0, tm / 2 - hc); out["hoops"].append([min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1])])
+        if sa is None: hoop(cover - 0.8, max(Lb, max(endsA) + dbb / 20.0 + 2.5))
+        elif Lb > tm * 100 or extra: hoop(ua - tm * 100 + cover - 0.8, ua + max(Lb, (max(endsA) - ua + 5.0) if extra else 0.0))
+        if sb is None: hoop(lw - max(Lb, lw - min(endsB) + dbb / 20.0 + 2.5), lw - (cover - 0.8))
+        elif Lb > tm * 100 or extra: hoop(ub - max(Lb, (ub - min(endsB) + 5.0) if extra else 0.0), ub + tm * 100 - cover + 0.8)
+    out["box"] = (x0, y0, x1, y1); out["nB"] = sum(1 for b_ in out["bars"] if b_[2] == "b"); out["nV"] = sum(1 for b_ in out["bars"] if b_[2] == "v")
+    return out
 
 
 def pit_wall(h, t, curt, db, s, fc, fy, q=1000.0, gs=1800.0, gw=True, cover=4.0):

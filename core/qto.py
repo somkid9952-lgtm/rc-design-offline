@@ -283,6 +283,16 @@ if SWALL.get("on"):
             be_ = q_["be"]; hb_ = min(hw_, max(g_["lw"], q_["gov"]["case"]["Mu"] / max(4 * q_["gov"]["case"]["Vu"], 1e-6)))
             d.update(dbe=be_["db"], ne=2 * (cel(hb_ / (be_["s"] / 100.0)) + 1), Le=2 * (be_["L"] / 100.0 + (q_["t"] - 2 * MAT["cover"]) / 100.0) + (be_["legs"] - 2) * (q_["t"] - 2 * MAT["cover"]) / 100.0 + 0.20)
         QTO["swall"].append(d)
+    for w_ in SWALL["walls"]:                   # corner-square hoops of a core / multi-leg wall (the 4 corner bars inside a square tie, shearwall.rebar_plan = the page's plan) : one row per wall, no concrete
+        lg_ = [q_ for q_ in SWALL["legs"] if q_["leg"]["wall"] == w_["id"]]
+        if len(lg_) < 2: continue
+        v_ = lg_[0]["ver"]; be_ = next((q_["be"] for q_ in lg_ if q_["be"]), None); h_ = lg_[0]["hor"]
+        rp_ = _SWq.rebar_plan([q_["leg"] for q_ in lg_], lg_[0]["t"], lg_[0]["curt"], v_["db"], v_["s"], v_["nb"], v_["dbb"], MAT["cover"], be_["L"] if be_ else 0.0)
+        if not rp_["squares"]: continue
+        hk_ = max(float(q_.get("hw") or SWALL["hw"]) for q_ in lg_); db_k = be_["db"] if be_ else h_["db"]; s_k = (be_["s"] if be_ else h_["s"]) / 100.0
+        QTO["swall"].append(dict(id="%s-CORNER" % w_["id"], wall=w_["id"], corner=True, lw=0.0, t=lg_[0]["t"] / 100.0, hw=hk_, conc=0.0, form=0.0,
+                                 dbv=0, nv=0, Lv=0.0, dbb=0, nb=0, Lb=0.0, dbh=0, nh=0, Lh=0.0,
+                                 dbe=db_k, ne=len(rp_["squares"]) * (cel(hk_ / s_k) + 1), Le=4 * (lg_[0]["t"] - 2 * MAT["cover"]) / 100.0 + 0.20))
     for wid_, r_ in (SWALL.get("roofs") or {}).items():          # lift-roof slab: lw = length X, hw = width Y, t ; bottom mesh both ways (designed, roof_design) + top bars L/4 at the walls
         Lx_, Ly_ = r_["x"][1] - r_["x"][0], r_["y"][1] - r_["y"][0]; sb_ = float(r_.get("s") or 20) / 100.0; st_ = float(r_.get("ts") or 20) / 100.0; lt_ = float(r_.get("Ltop") or 0.4) + 0.30
         nX = cel(Ly_ / sb_) + 1; nY = cel(Lx_ / sb_) + 1; nT = 2 * (cel(Ly_ / st_) + 1) + 2 * (cel(Lx_ / st_) + 1)

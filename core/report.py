@@ -1193,6 +1193,23 @@ if SWALL.get("on"):
         return ("<svg width='%d' height='%d' style='border:1px solid #ccc'><line x1='30' y1='%.1f' x2='%d' y2='%.1f' stroke='#999'/><line x1='30' y1='5' x2='30' y2='%d' stroke='#999'/>"
                 "<polyline points='%s' fill='none' stroke='#2e7d32' stroke-width='1.5'/>%s<text x='34' y='14' font-size='9'>φPn (กก.)</text><text x='%d' y='%d' font-size='9' text-anchor='end'>φMn (กก.-ม.) %s</text></svg>") % (
                 W_, H_, Y(0), W_ - 5, Y(0), H_ - 15, pts, dots, W_ - 5, H_ - 4, n0(M1))
+    def _svg_rebar(w_):          # rebar plan of a core / multi-leg wall (shearwall.rebar_plan = the page's swRebarPlan)
+        lg_ = [q_ for q_ in SWALL["legs"] if q_["leg"]["wall"] == w_["id"]]
+        if len(lg_) < 2: return ""
+        import shearwall as _SWr
+        v_ = lg_[0]["ver"]; be_ = next((q_["be"] for q_ in lg_ if q_["be"]), None)
+        rp_ = _SWr.rebar_plan([q_["leg"] for q_ in lg_], lg_[0]["t"], lg_[0]["curt"], v_["db"], v_["s"], v_["nb"], v_["dbb"], MAT["cover"], be_["L"] if be_ else 0.0)
+        bx0, by0, bx1, by1 = rp_["box"]; m_ = 0.45; W_ = 330.0; sc = W_ / (bx1 - bx0 + 2 * m_); H_ = (by1 - by0 + 2 * m_) * sc
+        X = lambda x: (x - bx0 + m_) * sc; Y = lambda y: H_ - (y - by0 + m_) * sc
+        o = ["<svg width='%.0f' height='%.0f' style='border:1px solid #ccc;background:#fff'>" % (W_, H_)]
+        o += ["<rect x='%.1f' y='%.1f' width='%.1f' height='%.1f' fill='#f5f5f5' stroke='#263238' stroke-width='0.8'/>" % (X(r_[0]), Y(r_[3]), (r_[2] - r_[0]) * sc, (r_[3] - r_[1]) * sc) for r_ in rp_["conc"]]
+        o += ["<line x1='%.1f' y1='%.1f' x2='%.1f' y2='%.1f' stroke='#d32f2f' stroke-width='0.6' stroke-dasharray='9 2 2 2'/>" % (X(a_[0]), Y(a_[1]), X(a_[2]), Y(a_[3])) for a_ in rp_["axes"]]
+        o += ["<line x1='%.1f' y1='%.1f' x2='%.1f' y2='%.1f' stroke='#1e40ff' stroke-width='0.7'/>" % (X(h_[0]), Y(h_[1]), X(h_[2]), Y(h_[3])) for h_ in rp_["hlines"]]
+        o += ["<rect x='%.1f' y='%.1f' width='%.1f' height='%.1f' fill='none' stroke='#1e40ff' stroke-width='0.8'/>" % (X(r_[0]), Y(r_[3]), (r_[2] - r_[0]) * sc, (r_[3] - r_[1]) * sc) for r_ in rp_["hoops"]]
+        o += ["<circle cx='%.1f' cy='%.1f' r='%.1f' fill='%s'/>" % (X(x_), Y(y_), 2.2 if k_ == "b" else 1.6, "#5d1010" if k_ == "b" else "#1e40ff") for x_, y_, k_ in rp_["bars"]]
+        o.append("</svg><br><small>แปลนเหล็กเสริม: ● เหล็กขอบ %d-DB%d ต่อปลาย/มุม (%d เส้น) · ● เหล็กตั้ง DB%d @%.0f ซม. %s (%d เส้น) · ▭ ปลอกรัดมุม/ปลาย%s · — · — แนวศูนย์กลางผนัง</small>" % (
+            v_["nb"], v_["dbb"], rp_["nB"], v_["db"], v_["s"], "2 แผง" if lg_[0]["curt"] == 2 else "1 แผง", rp_["nV"], (" ยาว %.0f ซม." % be_["L"]) if be_ else ""))
+        return "".join(o)
     def _svg_plan(w_):
         lg_ = [q_ for q_ in SWALL["legs"] if q_["leg"]["wall"] == w_["id"]]; f_ = w_["ftg"]; X0, X1 = f_["X"]; Y0, Y1 = f_["Y"]; sc = 230 / max(X1 - X0, Y1 - Y0)
         T_ = lambda x, y: (10 + (x - X0) * sc, 10 + (Y1 - y) * sc)
@@ -1245,10 +1262,10 @@ if SWALL.get("on"):
                 c_["sig"]["x"], c_["sig"]["y"], c_["sig_lim"], "ต้องมีขอบผนังพิเศษ (ปีกที่ตั้งฉากกับทิศที่เกิน: ตลอดความยาวปีก)" if max(c_["sig"].values()) > c_["sig_lim"] else "ไม่ต้องมี"))
     for w_ in SWALL["walls"]:
         f_ = w_["ftg"]; lg_ = [q_ for q_ in SWALL["legs"] if q_["leg"]["wall"] == w_["id"]]; crit = max(lg_, key=lambda q_: q_["ratio"])
-        P("<h2>%s %s</h2><table class='calc'><tr><td class='ck'>แผน / P-M</td><td>%s %s<br><small>%s</small></td></tr>"
+        P("<h2>%s %s</h2><table class='calc'><tr><td class='ck'>แผน / P-M</td><td>%s %s<br><small>%s</small></td></tr>%s"
           "<tr><td class='ck'>ฐานราก</td><td>%.2f × %.2f × %.2f ม. ; เหล็กล่าง DB%d @%.1f ซม. 2 ทาง%s ; P = %s กก. (รวมน้ำหนักฐาน) ; Mx / My ใช้งาน (ส่วนแรงเลื่อนตรง — คู่แรงบิดของแกนหักล้างกันในฐานเอง) %s / %s กก.-ม. ; %s ; พลิกคว่ำ/ถอนเข็ม %s %s</td></tr>"
           "<tr><td class='ck'>ตรวจรายผืน</td><td>%s</td></tr></table>" % (
-            "แกนลิฟต์" if w_["kind"] == "core" else "ผนัง", w_["id"], _svg_plan(w_), ("" if crit.get("box") else _svg_pm(crit)), ("P-M ทั้งแกน: ดูหัวข้อหน้าตัดเดียว (กล่อง / ตัว C) ด้านบน" if crit.get("box") else "P-M ผืน %s (จุด = กรณีน้ำหนัก, แดง = วิกฤต)" % crit["leg"]["id"]), f_["Bx"], f_["By"], f_["t"], f_["db"], f_["s"], (" ; เหล็กบน DB%d @%.1f ซม. 2 ทาง (As %.2f ≥ %.2f ตร.ซม./ม.%s)" % (f_["tdb"], f_["ts"], f_["As_t_prov"], f_["As_t"], " — แรงถอนเข็ม" if f_.get("Mup") else " — ขั้นต่ำ 0.0009bh ต่อหน้า")) if f_.get("tdb") else "", n0(f_["P"]), n0(w_["Mx"]), n0(w_["My"]),
+            "แกนลิฟต์" if w_["kind"] == "core" else "ผนัง", w_["id"], _svg_plan(w_), ("" if crit.get("box") else _svg_pm(crit)), ("P-M ทั้งแกน: ดูหัวข้อหน้าตัดเดียว (กล่อง / ตัว C) ด้านบน" if crit.get("box") else "P-M ผืน %s (จุด = กรณีน้ำหนัก, แดง = วิกฤต)" % crit["leg"]["id"]), (("<tr><td class='ck'>แปลนเหล็ก</td><td>%s</td></tr>" % _svg_rebar(w_)) if len([q_ for q_ in SWALL["legs"] if q_["leg"]["wall"] == w_["id"]]) > 1 else ""), f_["Bx"], f_["By"], f_["t"], f_["db"], f_["s"], (" ; เหล็กบน DB%d @%.1f ซม. 2 ทาง (As %.2f ≥ %.2f ตร.ซม./ม.%s)" % (f_["tdb"], f_["ts"], f_["As_t_prov"], f_["As_t"], " — แรงถอนเข็ม" if f_.get("Mup") else " — ขั้นต่ำ 0.0009bh ต่อหน้า")) if f_.get("tdb") else "", n0(f_["P"]), n0(w_["Mx"]), n0(w_["My"]),
             (("ฐานเข็ม %d ต้น (%s) ระยะ %.2f ม. ; ต่อต้น: แรงโน้มถ่วง %s ≤ Pa %s ; รวมแรงด้านข้าง %s ≤ 1.33Pa %s ; ต่ำสุด %s ≥ −%s กก. (ถอนได้ 25%% Pa — สมมติ ให้ตรวจกับผลทดสอบเข็ม)" % (
                 f_["npile"], PILE_CAT[LOAD["pile"]]["label"], f_["s_pile"], n0(f_["Pg"]), n0(f_["Pa"]), n0(f_["Pmax"]), n0(1.33 * f_["Pa"]), n0(f_["Pmin"]), n0(f_["Pt"])))
              if f_.get("kind") == "pile" else "qmax %s ≤ 1.33qa %s กก./ตร.ม." % (n0(f_["qmax"]), n0(1.33 * f_["qa"])))
