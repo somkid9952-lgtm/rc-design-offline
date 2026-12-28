@@ -1552,10 +1552,10 @@ MONO_RPT = (META.get("rpt_font") == "mono")
 if MONO_RPT:                          # setup window › หัวกระดาษ › ฟอนต์รายการคำนวณ = ตัวพิมพ์: Courier text-report look (black, double / dashed rules, no fills)
     _MC = ("body,table,td,th,p,li,div{font-family:%s!important;color:#000!important}body{font-size:9.6pt;line-height:1.38}"
            "h1{font-size:12.5pt;color:#000!important;border:none!important;border-top:0.4pt solid #000!important;border-bottom:0.4pt solid #000!important;padding:2px 0;letter-spacing:.02em}"
-           "h2{font-size:11pt;color:#000!important;border:none!important;border-bottom:0.25pt solid #000!important;padding-bottom:1px}h3{font-size:10pt;color:#000!important}"
+           "h2{font-size:11pt;color:#000!important;border:none!important;border-bottom:0.3pt solid #000!important;padding-bottom:1px}h3{font-size:10pt;color:#000!important}"
            "table,table.cs,table.calc{border:none!important;border-collapse:collapse}"
-           "th{background:none!important;font-weight:bold;border:none!important;border-top:0.25pt solid #000!important;border-bottom:0.25pt solid #000!important}"
-           "td{border:none!important;border-bottom:0.2pt solid #d6d6d6!important}table.calc td{border:none!important}"
+           "th{background:none!important;font-weight:bold;border:none!important;border-top:0.3pt solid #000!important;border-bottom:0.3pt solid #000!important}"
+           "td{border:none!important;border-bottom:0.1pt solid #9a9a9a!important}table.calc td{border:none!important}"          # hairline row rules: thin, crisp at any zoom
            "table.calc td.ck,table.calc td.ch{color:#000!important}"
            ".ok{color:#000!important;font-weight:normal}.ng{color:#000!important;text-decoration:underline}.note{color:#000!important}"
            ".box{border:0.4pt solid #000!important}.cover .t1{color:#000!important}svg text{font-family:%s}table.cs{font-size:8.4pt}table.calc{font-size:8.8pt}"
